@@ -76,6 +76,7 @@ export function useApp() {
 
   // role-based permissions
   const role = user.role || "";
+  const inside = !!role && user.type !== "External" && role !== "Agency Contributor"; // not an outside agency
   const perms = {
     isSuperAdmin: role === "Super Admin",
     isApprover: APPROVER_ROLES.includes(role),
@@ -83,6 +84,9 @@ export function useApp() {
     canSubmitAll: role === "Super Admin" || role === "Brand Manager", // send ANY asset for approval
     canUpload: role !== "Viewer" && !!role,
     canManageUsers: role === "Super Admin",
+    canSeeInvoices: inside,                      // Register invoice; the server checks all three again
+    canRegisterInvoice: inside && role !== "Viewer",
+    canDeleteInvoice: inside && role === "Super Admin",
     canManageSettings: role === "Super Admin",   // taxonomy + users share "settings access"
   };
   const libDomain = useSelector((s) => s.ui.libDomain);

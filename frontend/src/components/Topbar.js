@@ -19,6 +19,7 @@ const CRUMBS = {
   versions: ["Create", "Version Tracker"],
   expired: ["Governance", "Expired"],
   model: ["Governance", "Taxonomy Model"],
+  "register-invoice": ["Payment activity", "Register Invoice"],
   users: ["Admin", "Settings & Users"],
   settings: ["Admin", "Taxonomy & Dropdowns"],
 };

@@ -10,6 +10,7 @@ import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import { useApp } from "../context/AppContext";
@@ -18,7 +19,7 @@ import { canLeave } from "../utils/navGuard";
 // Every menu item gets its own icon colour (AIMS rail).
 const C = {
   library: "#12C48B", approvals: "#FF8C1A", shares: "#2288EE", published: "#33CC55",
-  versions: "#976BFF", expired: "#FF5D5D", model: "#5FD3F3", users: "#93A8B8", settings: "#FFC400",
+  versions: "#976BFF", expired: "#FF5D5D", model: "#5FD3F3", invoice: "#F2B705", users: "#93A8B8", settings: "#FFC400",
 };
 
 const PIN_KEY = "tm.rail.pinned";
@@ -148,6 +149,13 @@ export default function Sidebar() {
           <Group open={open} label="Governance" />
           {link("expired", { icon: <EventBusyOutlinedIcon sx={ic} />, label: "Expired", color: C.expired, count: counts.expired || 0, tone: "bad" })}
           {link("model", { icon: <AccountTreeOutlinedIcon sx={ic} />, label: "Taxonomy Model", color: C.model })}
+
+          {perms.canSeeInvoices && (
+            <>
+              <Group open={open} label="Payment activity" />
+              {link("register-invoice", { icon: <ReceiptLongOutlinedIcon sx={ic} />, label: "Register Invoice", color: C.invoice })}
+            </>
+          )}
 
           {perms.canManageUsers && (
             <>

@@ -18,6 +18,11 @@ module.exports = {
     webhookKey: (process.env.CMD_HUB_WEBHOOK_KEY || "").trim(), // ...and the key we present there
     timeoutMs: (Number(process.env.CMD_HUB_TIMEOUT) || 10) * 1000,
   },
+  // Register invoice: AIMS holds the invoices. See routes/registerInvoice.js.
+  registerInvoice: {
+    url: (process.env.AIMS_URL || "https://aims.mytrustlab.co.in").trim(),
+    key: (process.env.AIMS_INVOICE_KEY || "").trim(), // same value as INVOICE_API_KEY in the AIMS .env
+  },
   aws: {
     // accept either naming convention
     region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "",

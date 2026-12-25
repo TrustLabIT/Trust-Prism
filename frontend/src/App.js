@@ -15,6 +15,7 @@ import Shares from "./pages/Shares";
 import PublicShare from "./pages/PublicShare";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
+import RegisterInvoice from "./pages/RegisterInvoice";
 
 export default function App() {
   const dispatch = useDispatch();
@@ -43,6 +44,7 @@ export default function App() {
         <Route path="/versions" element={<Versions />} />
         <Route path="/published" element={<Published />} />
         <Route path="/expired" element={<Expired />} />
+        <Route path="/register-invoice" element={<RegisterInvoice />} />
         <Route path="/users" element={<Users />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/model" element={<TaxonomyModel />} />
