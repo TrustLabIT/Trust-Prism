@@ -1,4 +1,5 @@
 const Asset = require("../models/Asset");
+const SocialResponse = require("../models/SocialResponse");
 const s3 = require("../services/s3");
 const zip = require("../services/zip");
 const { asyncHandler } = require("../middleware/error");
@@ -131,13 +132,14 @@ const counts = asyncHandler(async (req, res) => {
     const k = a.domain + "/" + a.sub;
     bySub[k] = (bySub[k] || 0) + 1;
   });
-  const [inReview, expired, drafts, publishedCount] = await Promise.all([
+  const [inReview, expired, drafts, publishedCount, socialOpen] = await Promise.all([
     Asset.countDocuments({ ...base, status: "In review", domain: { $in: DOMAIN_IDS } }),
     Asset.countDocuments({ ...base, domain: { $in: DOMAIN_IDS }, status: { $ne: "Archived" }, expiry: { $ne: null, $lt: today } }),
     Asset.countDocuments({ ...base, status: "Draft", domain: { $in: DOMAIN_IDS } }),  // Versions tracker
     Asset.countDocuments({ ...base, status: "Live", domain: { $in: DOMAIN_IDS } }),   // Published
+    SocialResponse.countDocuments({ ...base, status: "Open" }),   // Social Media: waiting for a reply
   ]);
-  res.json({ total: all.length, byDomain, bySub, inReview, expired, drafts, published: publishedCount });
+  res.json({ total: all.length, byDomain, bySub, inReview, expired, drafts, published: publishedCount, socialOpen });
 });
 
 // POST /api/assets  (multipart: file + fields) — store master byte-for-byte + a preview
@@ -608,6 +610,7 @@ const zipFile = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  accessFilter,
   zipList, zipFile,
   list, counts, create, getOne, downloadUrl, updateStatus, update, approvals, expired, remove,
   presign, signPart, completeUpload, abortUpload, presignPreview, confirm,

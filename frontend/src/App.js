@@ -16,6 +16,9 @@ import PublicShare from "./pages/PublicShare";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
 import RegisterInvoice from "./pages/RegisterInvoice";
+import SocialSummary from "./pages/SocialSummary";
+import SocialPosts from "./pages/SocialPosts";
+import SocialResponses from "./pages/SocialResponses";
 
 export default function App() {
   const dispatch = useDispatch();
@@ -43,6 +46,9 @@ export default function App() {
         <Route path="/upload" element={<Upload />} />
         <Route path="/versions" element={<Versions />} />
         <Route path="/published" element={<Published />} />
+        <Route path="/social-summary" element={<SocialSummary />} />
+        <Route path="/social-posts" element={<SocialPosts />} />
+        <Route path="/social-responses" element={<SocialResponses />} />
         <Route path="/expired" element={<Expired />} />
         <Route path="/register-invoice" element={<RegisterInvoice />} />
         <Route path="/users" element={<Users />} />

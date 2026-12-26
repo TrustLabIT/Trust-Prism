@@ -13,6 +13,9 @@ import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
+import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
+import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
+import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import { useApp } from "../context/AppContext";
 import { canLeave } from "../utils/navGuard";
 
@@ -20,6 +23,7 @@ import { canLeave } from "../utils/navGuard";
 const C = {
   library: "#12C48B", approvals: "#FF8C1A", shares: "#2288EE", published: "#33CC55",
   versions: "#976BFF", expired: "#FF5D5D", model: "#5FD3F3", invoice: "#F2B705", users: "#93A8B8", settings: "#FFC400",
+  socialSummary: "#FF6FB1", socialPosts: "#4FC3F7", socialResponses: "#FFA94D",
 };
 
 const PIN_KEY = "tm.rail.pinned";
@@ -138,6 +142,11 @@ export default function Sidebar() {
           {link("approvals", { icon: <TaskAltOutlinedIcon sx={ic} />, label: "Approvals", color: C.approvals, count: counts.inReview || 0, tone: "warn" })}
           {link("shares", { icon: <LinkOutlinedIcon sx={ic} />, label: "Shared Links", color: C.shares })}
           {link("published", { icon: <RocketLaunchOutlinedIcon sx={ic} />, label: "Published", color: C.published, count: counts.published || 0 })}
+
+          <Group open={open} label="Social Media" />
+          {link("social-summary", { icon: <InsightsOutlinedIcon sx={ic} />, label: "Summary", color: C.socialSummary })}
+          {link("social-posts", { icon: <CampaignOutlinedIcon sx={ic} />, label: "Posts", color: C.socialPosts })}
+          {link("social-responses", { icon: <ForumOutlinedIcon sx={ic} />, label: "Responses", color: C.socialResponses, count: counts.socialOpen || 0, tone: "warn" })}
 
           {perms.canUpload && (
             <>

@@ -1,0 +1,55 @@
+// Small pieces shared by the Social Media pages.
+export function Modal({ title, onClose, children, foot }) {
+  return (
+    <div className="modal-scrim open" onClick={onClose}>
+      <div className="modal wide" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="x" onClick={onClose} aria-label="Close" style={{ fontSize: 22, color: "var(--muted)" }}>×</button>
+        </div>
+        <div className="modal-body so-body">{children}</div>
+        {foot && <div className="modal-foot">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+export const Field = ({ label, hint, children }) => (
+  <div className="field"><label>{label}{hint && <span className="hint"> · {hint}</span>}</label>{children}</div>
+);
+
+export function DateRange({ from, to, setFrom, setTo }) {
+  return (
+    <>
+      <label className="dlab">From <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="dlab">To <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+    </>
+  );
+}
+
+export const PlatformSelect = ({ value, onChange, platforms }) => (
+  <select className="fbtn" aria-label="Platform" value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="any">All platforms</option>
+    {platforms.map((p) => <option key={p}>{p}</option>)}
+  </select>
+);
+
+export const SearchBox = ({ value, onChange, placeholder }) => (
+  <div className="search" style={{ maxWidth: 280, marginLeft: "auto" }}>
+    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
+    <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+  </div>
+);
+
+export function ListFoot({ list }) {
+  return (
+    <>
+      {list.hasMore && (
+        <div style={{ textAlign: "center", marginTop: 16 }}>
+          <button className="btn" onClick={list.more} disabled={list.loading}>{list.loading ? "Loading…" : "Load more"}</button>
+        </div>
+      )}
+      <div className="pathcell" style={{ textAlign: "center", marginTop: 10 }}>{list.items.length} of {list.total} shown</div>
+    </>
+  );
+}

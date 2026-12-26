@@ -83,6 +83,7 @@ export function useApp() {
     canSelfPublish: role === "Publisher",        // can govern their OWN assets end-to-end
     canSubmitAll: role === "Super Admin" || role === "Brand Manager", // send ANY asset for approval
     canUpload: role !== "Viewer" && !!role,
+    canEditSocial: role !== "Viewer" && !!role,   // social posts + responses
     canManageUsers: role === "Super Admin",
     canSeeInvoices: inside,                      // Register invoice; the server checks all three again
     canRegisterInvoice: inside && role !== "Viewer",
