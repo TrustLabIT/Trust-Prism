@@ -5,6 +5,7 @@ import YouTubeIcon from "@mui/icons-material/YouTube";
 import LinkedInIcon from "@mui/icons-material/LinkedIn";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import GoogleIcon from "@mui/icons-material/Google";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import PublicIcon from "@mui/icons-material/Public";
 import { previewMarkup } from "../utils/thumbs";
 
@@ -39,6 +40,13 @@ export function Modal({ title, onClose, children, foot }) {
 
 export const Field = ({ label, hint, children }) => (
   <div className="field"><label>{label}{hint && <span className="hint"> · {hint}</span>}</label>{children}</div>
+);
+
+// The picture as a button that opens the preview
+export const ThumbButton = ({ of: a, onClick }) => (
+  <button type="button" className="sp-thumbbtn" onClick={onClick} aria-label={`Preview ${a.name}`} title="Preview">
+    <Thumb of={a} /><span className="eye"><VisibilityOutlinedIcon sx={{ fontSize: 20 }} /></span>
+  </button>
 );
 
 export function DateRange({ from, to, setFrom, setTo }) {

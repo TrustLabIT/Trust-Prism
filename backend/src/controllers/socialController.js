@@ -144,7 +144,7 @@ const waiting = asyncHandler(async (req, res) => {
 const listPosts = asyncHandler(async (req, res) => {
   const q = req.query;
   const filter = { ...accessFilter(req.user), ...postRange(q), ...platformOf(q) };
-  if (q.q) filter.title = rxOf(q.q);
+  if (q.q) { const rx = rxOf(q.q); filter.$or = [{ title: rx }, { type: rx }, { platform: rx }, { link: rx }, { byName: rx }]; }
   const r = await paginate(SocialPost, filter, { ...parsePage(q), sort: { date: -1, _id: -1 }, map: (d) => d });
   const [totals, assets] = await Promise.all([
     totalsByPost({ post: { $in: r.items.map((p) => p._id) } }),

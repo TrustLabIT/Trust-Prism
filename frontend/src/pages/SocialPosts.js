@@ -4,7 +4,8 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
 import { confirmDialog } from "../components/Dialogs";
-import { Modal, Field, DateRange, SearchBox, ListFoot, PlatformIcon, Thumb } from "../components/SocialParts";
+import AssetPreview from "../components/AssetPreview";
+import { Modal, Field, DateRange, ListFoot, PlatformIcon, Thumb, ThumbButton } from "../components/SocialParts";
 import { fmtDate } from "../utils/tm";
 import { num, inr, fmtTime, localToday, useSocialOptions, useDebounced, useList } from "../utils/social";
 
@@ -24,6 +25,8 @@ export default function SocialPosts() {
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(null);  // null | {} | { asset }
   const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null); // { id, name } of the asset being previewed
+  const closeView = useCallback(() => setViewing(null), []);
 
   const loadWaiting = useCallback(() => { api.get("/social/waiting").then(setWaiting).catch(() => {}); }, []);
   useEffect(() => { loadWaiting(); }, [loadWaiting]);
@@ -36,7 +39,11 @@ export default function SocialPosts() {
     catch (e) { toast(e.message || "Could not delete"); }
   };
 
-  const shown = showAll ? waiting.assets : waiting.assets.slice(0, 3);
+  // the search covers the assets still waiting for details too
+  const word = dq.trim().toLowerCase();
+  const waitingHits = word ? waiting.assets.filter((a) => `${a.name} ${a.type} ${a.by || ""}`.toLowerCase().includes(word)) : waiting.assets;
+  const shown = showAll || word ? waitingHits : waitingHits.slice(0, 3);
+  const waitCount = word ? waitingHits.length : waiting.total;
 
   return (
     <>
@@ -48,20 +55,26 @@ export default function SocialPosts() {
         {perms.canEditSocial && <button className="btn p" onClick={() => setAdding({})}>+ Add post</button>}
       </div>
 
-      {perms.canEditSocial && waiting.total > 0 && (
+      <div className="sp-search">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
+        <input type="text" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search posts" placeholder="Search posts by name, type, platform, link or person…" />
+        {q && <button onClick={() => setQ("")} aria-label="Clear search">×</button>}
+      </div>
+
+      {perms.canEditSocial && waitCount > 0 && (
         <section className="sp-wait">
-          <h3>{waiting.total} published {waiting.total === 1 ? "asset needs" : "assets need"} post details</h3>
+          <h3>{waitCount} published {waitCount === 1 ? "asset needs" : "assets need"} post details</h3>
           <p>Tell us where each one was posted.</p>
           <div className="sp-wgrid">
             {shown.map((a) => (
               <div className="sp-wcard" key={a.id}>
-                <Thumb of={a} />
+                <ThumbButton of={a} onClick={() => setViewing(a)} />
                 <div className="sp-name"><b title={a.name}>{a.name}</b><span className="pathcell">{a.type} · {fmtDate(String(a.publishedAt).slice(0, 10))}</span></div>
                 <button className="btn sm" onClick={() => setAdding({ asset: a })}>Add details</button>
               </div>
             ))}
           </div>
-          {waiting.assets.length > 3 && <button className="btn sm" style={{ marginTop: 10 }} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${waiting.assets.length}`}</button>}
+          {!word && waiting.assets.length > 3 && <button className="btn sm" style={{ marginTop: 10 }} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${waiting.assets.length}`}</button>}
         </section>
       )}
 
@@ -74,21 +87,20 @@ export default function SocialPosts() {
       <div className="fbar">
         <DateRange {...{ from, to, setFrom, setTo }} />
         {(from || to) && <button className="btn sm" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button>}
-        <SearchBox value={q} onChange={setQ} placeholder="Search posts…" />
       </div>
 
       {list.error ? <div className="empty"><b>Could not load</b>{list.error}</div>
-        : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <><b>No posts here</b>Posts appear once you add where a published asset was posted.</>}</div>
+        : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <>{word ? <b>No added posts match “{dq.trim()}”</b> : <><b>No posts here</b>Posts appear once you add where a published asset was posted.</>}</>}</div>
         : (
           <>
             <div className="sp-list">
               {list.items.map((p) => (
                 <article className="sp-post" key={p.id}>
-                  <div className="sp-pic"><Thumb of={{ ...p, name: p.title }} /><PlatformIcon name={p.platform} /></div>
+                  <div className="sp-pic"><ThumbButton of={{ ...p, name: p.title }} onClick={() => setViewing({ id: p.asset, name: p.title })} /><PlatformIcon name={p.platform} /></div>
                   <div className="sp-info">
                     <h3 title={p.title}>{p.title}</h3>
                     <p>{p.platform} · {fmtDate(p.date)}</p>
-                    <p>{p.type}{p.link && <> · <a href={p.link} target="_blank" rel="noopener noreferrer">Open post</a></>}</p>
+                    <p>{p.type} · <button className="sp-link" onClick={() => setViewing({ id: p.asset, name: p.title })}>Preview</button>{p.link && <> · <a href={p.link} target="_blank" rel="noopener noreferrer">Open post</a></>}</p>
                   </div>
                   <div className="sp-nums">
                     <div><b>{p.numbers ? num(p.numbers.reach) : "—"}</b><span>Reached</span></div>
@@ -108,19 +120,20 @@ export default function SocialPosts() {
           </>
         )}
 
-      {adding && <AddPost asset={adding.asset} platforms={platforms} toast={toast} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
+      {adding && <AddPost onPreview={setViewing} asset={adding.asset} platforms={platforms} toast={toast} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
       {editing && (
         <EditPost post={editing} toast={toast} canEdit={perms.canEditSocial}
           onDelete={perms.canEditSocial ? () => del(editing) : null}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />
       )}
+      {viewing && <AssetPreview key={viewing.id} asset={viewing} onClose={closeView} />}
     </>
   );
 }
 
 const Step = ({ n, hint, children }) => <h3 className="ap-step"><i>{n}</i>{children}{hint && <span className="hint">{hint}</span>}</h3>;
 
-function AddPost({ asset: preset, platforms, toast, onClose, onSaved }) {
+function AddPost({ onPreview, asset: preset, platforms, toast, onClose, onSaved }) {
   const [asset, setAsset] = useState(preset || null);
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
@@ -162,8 +175,9 @@ function AddPost({ asset: preset, platforms, toast, onClose, onSaved }) {
         <Step n={1} hint={asset ? "" : "Only published assets are shown"}>What was posted?</Step>
         {asset ? (
           <div className="ap-chosen">
-            <Thumb of={asset} />
+            <ThumbButton of={asset} onClick={() => onPreview(asset)} />
             <div className="sp-name"><b title={asset.name}>{asset.name}</b><span className="pathcell">{asset.type}</span></div>
+            <button className="btn sm" onClick={() => onPreview(asset)}>Preview</button>
             {!preset && <button className="btn sm" onClick={() => setAsset(null)}>Change</button>}
           </div>
         ) : (

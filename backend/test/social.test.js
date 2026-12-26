@@ -72,6 +72,17 @@ test("a Live social asset waits until its post is added; other assets do not", a
   assert.equal(w.json.total, 0);
 });
 
+test("search looks in the name, type, platform and link, and stays inside your own work", async () => {
+  await post();
+  await post({ name: "Fever tests", type: "Reel" }, "YouTube");
+  const find = async (q, who = "admin") => (await call(who, "GET", `/api/social/posts?q=${encodeURIComponent(q)}`)).json.items.map((p) => p.title);
+  assert.deepEqual(await find("checkup"), ["Health Checkup at 249"]);
+  assert.deepEqual(await find("reel"), ["Fever tests"]);
+  assert.deepEqual(await find("youtube"), ["Fever tests"]);
+  assert.deepEqual(await find("(nothing"), []);
+  assert.deepEqual(await find("fever", "agency"), []);
+});
+
 test("posts and waiting assets carry a picture, never the storage key", async () => {
   const s3 = require("../src/services/s3");
   const real = s3.presignDownload;
