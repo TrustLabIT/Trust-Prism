@@ -8,6 +8,7 @@ const { accessFilter } = require("./assetController");
 const { asyncHandler } = require("../middleware/error");
 const { parsePage, paginate } = require("../utils/paginate");
 const S = require("../config/social");
+const s3 = require("../services/s3");
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
@@ -71,6 +72,15 @@ async function findOwn(Model, req, label) {
 
 /* ---------------- shapes ---------------- */
 
+// What the page needs to draw an asset: a short-lived picture link, else its file type
+const PICTURE_FIELDS = "previewS3Key master.mime master.ext master.s3Key";
+async function pictureOf(a) {
+  if (!a) return { preview: null, ext: "" };
+  const m = a.master || {};
+  const key = a.previewS3Key || (String(m.mime || "").startsWith("image/") ? m.s3Key : null);
+  return { preview: key ? await s3.presignDownload(key, 6 * 3600).catch(() => null) : null, ext: m.ext || "" };
+}
+
 function postCard(p, t = {}) {
   const last = p.readings[p.readings.length - 1];
   return {
@@ -123,10 +133,12 @@ const waiting = asyncHandler(async (req, res) => {
     type: /social|story|reel|video|film|testimonial|explainer/i, _id: { $nin: done },
   };
   const [docs, total] = await Promise.all([
-    Asset.find(filter).select("name type publishedAt createdAt by").sort({ publishedAt: -1, createdAt: -1 }).limit(100).lean(),
+    Asset.find(filter).select(`name type publishedAt createdAt by ${PICTURE_FIELDS}`).sort({ publishedAt: -1, createdAt: -1 }).limit(100).lean(),
     Asset.countDocuments(filter),
   ]);
-  res.json({ total, assets: docs.map((a) => ({ id: String(a._id), name: a.name, type: a.type, by: a.by, publishedAt: a.publishedAt || a.createdAt })) });
+  res.json({ total, assets: await Promise.all(docs.map(async (a) => ({
+    id: String(a._id), name: a.name, type: a.type, by: a.by, publishedAt: a.publishedAt || a.createdAt, ...(await pictureOf(a)),
+  }))) });
 });
 
 const listPosts = asyncHandler(async (req, res) => {
@@ -134,8 +146,12 @@ const listPosts = asyncHandler(async (req, res) => {
   const filter = { ...accessFilter(req.user), ...postRange(q), ...platformOf(q) };
   if (q.q) filter.title = rxOf(q.q);
   const r = await paginate(SocialPost, filter, { ...parsePage(q), sort: { date: -1, _id: -1 }, map: (d) => d });
-  const totals = await totalsByPost({ post: { $in: r.items.map((p) => p._id) } });
-  res.json({ ...r, items: r.items.map((p) => postCard(p, totals[String(p._id)])) });
+  const [totals, assets] = await Promise.all([
+    totalsByPost({ post: { $in: r.items.map((p) => p._id) } }),
+    Asset.find({ _id: { $in: r.items.map((p) => p.asset) } }).select(PICTURE_FIELDS).lean(),
+  ]);
+  const pictures = Object.fromEntries(await Promise.all(assets.map(async (a) => [String(a._id), await pictureOf(a)])));
+  res.json({ ...r, items: r.items.map((p) => ({ ...postCard(p, totals[String(p._id)]), ...(pictures[String(p.asset)] || { preview: null, ext: "" }) })) });
 });
 
 // POST /api/social/posts { asset, date, posts: [{ platform, link, spend }] }

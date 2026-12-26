@@ -72,6 +72,22 @@ test("a Live social asset waits until its post is added; other assets do not", a
   assert.equal(w.json.total, 0);
 });
 
+test("posts and waiting assets carry a picture, never the storage key", async () => {
+  const s3 = require("../src/services/s3");
+  const real = s3.presignDownload;
+  s3.presignDownload = async () => "https://files.test/signed";
+  try {
+    const master = { fname: "a.png", mime: "image/png", ext: "PNG", s3Key: "masters/secret-key.png" };
+    await post({ master });
+    await asset({ name: "Waiting one", master });
+    const list = await call("admin", "GET", "/api/social/posts");
+    const wait = await call("admin", "GET", "/api/social/waiting");
+    assert.equal(list.json.items[0].preview, "https://files.test/signed");
+    assert.equal(wait.json.assets[0].preview, "https://files.test/signed");
+    assert.ok(!JSON.stringify([list.json, wait.json]).includes("secret-key"));
+  } finally { s3.presignDownload = real; }
+});
+
 test("unapproved assets, bad links, dates and platforms are refused", async () => {
   const draft = await asset({ status: "Approved" });
   const live = await asset();

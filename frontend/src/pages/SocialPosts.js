@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
 import { confirmDialog } from "../components/Dialogs";
-import { Modal, Field, DateRange, PlatformSelect, SearchBox, ListFoot } from "../components/SocialParts";
+import { Modal, Field, DateRange, SearchBox, ListFoot, PlatformIcon, Thumb } from "../components/SocialParts";
 import { fmtDate } from "../utils/tm";
 import { num, inr, fmtTime, localToday, useSocialOptions, useDebounced, useList } from "../utils/social";
 
@@ -35,7 +36,7 @@ export default function SocialPosts() {
     catch (e) { toast(e.message || "Could not delete"); }
   };
 
-  const shown = showAll ? waiting.assets : waiting.assets.slice(0, 5);
+  const shown = showAll ? waiting.assets : waiting.assets.slice(0, 3);
 
   return (
     <>
@@ -48,21 +49,31 @@ export default function SocialPosts() {
       </div>
 
       {perms.canEditSocial && waiting.total > 0 && (
-        <div className="so-card so-wait">
-          <h3>Published, but post details not added <span className="chip y">{waiting.total}</span></h3>
-          {shown.map((a) => (
-            <div className="so-row" key={a.id}>
-              <span><b>{a.name}</b> <span className="pathcell">{a.type} · published {fmtDate(String(a.publishedAt).slice(0, 10))}</span></span>
-              <button className="btn sm" onClick={() => setAdding({ asset: a })}>Add details</button>
-            </div>
-          ))}
-          {waiting.assets.length > 5 && <button className="btn sm" style={{ marginTop: 10 }} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${waiting.assets.length}`}</button>}
-        </div>
+        <section className="sp-wait">
+          <h3>{waiting.total} published {waiting.total === 1 ? "asset needs" : "assets need"} post details</h3>
+          <p>Tell us where each one was posted.</p>
+          <div className="sp-wgrid">
+            {shown.map((a) => (
+              <div className="sp-wcard" key={a.id}>
+                <Thumb of={a} />
+                <div className="sp-name"><b title={a.name}>{a.name}</b><span className="pathcell">{a.type} · {fmtDate(String(a.publishedAt).slice(0, 10))}</span></div>
+                <button className="btn sm" onClick={() => setAdding({ asset: a })}>Add details</button>
+              </div>
+            ))}
+          </div>
+          {waiting.assets.length > 3 && <button className="btn sm" style={{ marginTop: 10 }} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${waiting.assets.length}`}</button>}
+        </section>
       )}
 
+      <div className="sp-tabs" role="group" aria-label="Platform">
+        <button className={"sp-tab all" + (platform === "any" ? " on" : "")} aria-pressed={platform === "any"} onClick={() => setPlatform("any")}>All platforms</button>
+        {platforms.map((p) => (
+          <button key={p} className={"sp-tab" + (platform === p ? " on" : "")} aria-pressed={platform === p} onClick={() => setPlatform(p)}><PlatformIcon name={p} size={24} />{p}</button>
+        ))}
+      </div>
       <div className="fbar">
         <DateRange {...{ from, to, setFrom, setTo }} />
-        <PlatformSelect value={platform} onChange={setPlatform} platforms={platforms} />
+        {(from || to) && <button className="btn sm" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button>}
         <SearchBox value={q} onChange={setQ} placeholder="Search posts…" />
       </div>
 
@@ -70,28 +81,28 @@ export default function SocialPosts() {
         : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <><b>No posts here</b>Posts appear once you add where a published asset was posted.</>}</div>
         : (
           <>
-            <div className="so-scroll">
-              <table className="lst">
-                <thead><tr><th>Date</th><th>Post</th><th>Platform</th><th className="n">Reached</th><th className="n">Likes</th><th className="n">Responses</th><th className="n">Bookings</th><th className="n">Ad spend</th><th></th></tr></thead>
-                <tbody>
-                  {list.items.map((p) => (
-                    <tr key={p.id} style={{ cursor: "default" }}>
-                      <td className="pathcell" style={{ whiteSpace: "nowrap" }}>{fmtDate(p.date)}</td>
-                      <td><b>{p.title}</b><div className="pathcell">{p.type}{p.link && <> · <a href={p.link} target="_blank" rel="noopener noreferrer">Open post</a></>}</div></td>
-                      <td>{p.platform}</td>
-                      <td className="n">{p.numbers ? num(p.numbers.reach) : <span className="pathcell">Not added</span>}</td>
-                      <td className="n">{p.numbers ? num(p.numbers.likes) : "—"}</td>
-                      <td className="n">{p.responses}{p.open > 0 && <> <span className="chip r">{p.open} open</span></>}</td>
-                      <td className="n">{p.bookings}{p.revenue > 0 && <div className="pathcell">{inr(p.revenue)}</div>}</td>
-                      <td className="n">{p.spend ? inr(p.spend) : "—"}</td>
-                      <td><div className="so-acts">
-                        <button className="btn sm" onClick={() => navigate(`/social-responses?post=${p.id}`)}>Responses</button>
-                        <button className="btn sm" onClick={() => setEditing(p)}>{perms.canEditSocial ? "Update" : "View"}</button>
-                      </div></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="sp-list">
+              {list.items.map((p) => (
+                <article className="sp-post" key={p.id}>
+                  <div className="sp-pic"><Thumb of={{ ...p, name: p.title }} /><PlatformIcon name={p.platform} /></div>
+                  <div className="sp-info">
+                    <h3 title={p.title}>{p.title}</h3>
+                    <p>{p.platform} · {fmtDate(p.date)}</p>
+                    <p>{p.type}{p.link && <> · <a href={p.link} target="_blank" rel="noopener noreferrer">Open post</a></>}</p>
+                  </div>
+                  <div className="sp-nums">
+                    <div><b>{p.numbers ? num(p.numbers.reach) : "—"}</b><span>Reached</span></div>
+                    <div><b>{p.numbers ? num(p.numbers.likes) : "—"}</b><span>Likes</span></div>
+                    <div><b>{p.responses}</b><span>Responses</span>{p.open > 0 && <em>{p.open} waiting</em>}</div>
+                    <div><b>{p.bookings}</b><span>Bookings</span>{p.revenue > 0 && <em className="g">{inr(p.revenue)}</em>}</div>
+                    <div><b>{p.spend ? inr(p.spend) : "—"}</b><span>Ad spend</span></div>
+                  </div>
+                  <div className="sp-acts">
+                    <button className="btn sm" onClick={() => navigate(`/social-responses?post=${p.id}`)}>Responses</button>
+                    <button className={"btn sm" + (perms.canEditSocial && !p.numbers ? " p" : "")} onClick={() => setEditing(p)}>{!perms.canEditSocial ? "View" : p.numbers ? "Update" : "Add numbers"}</button>
+                  </div>
+                </article>
+              ))}
             </div>
             <ListFoot list={list} />
           </>
@@ -106,6 +117,8 @@ export default function SocialPosts() {
     </>
   );
 }
+
+const Step = ({ n, hint, children }) => <h3 className="ap-step"><i>{n}</i>{children}{hint && <span className="hint">{hint}</span>}</h3>;
 
 function AddPost({ asset: preset, platforms, toast, onClose, onSaved }) {
   const [asset, setAsset] = useState(preset || null);
@@ -137,33 +150,62 @@ function AddPost({ asset: preset, platforms, toast, onClose, onSaved }) {
     catch (e) { toast(e.message || "Could not save"); setBusy(false); return undefined; }
   };
 
+  const chosen = platforms.filter((p) => on[p]);
+
   return (
-    <Modal title="Add post" onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn p" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button></>}>
-      <Field label="Asset" hint="only published assets">
+    <Modal title="Add post" onClose={onClose} foot={<>
+      <span className="ap-foot">{chosen.length ? `Will be added for ${chosen.length} platform${chosen.length === 1 ? "" : "s"}` : ""}</span>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn p" onClick={save} disabled={busy || !asset || !chosen.length}>{busy ? "Saving…" : "Save post"}</button>
+    </>}>
+      <section className="ap-sec">
+        <Step n={1} hint={asset ? "" : "Only published assets are shown"}>What was posted?</Step>
         {asset ? (
-          <div className="so-row"><b>{asset.name}</b>{!preset && <button className="btn sm" onClick={() => setAsset(null)}>Change</button>}</div>
+          <div className="ap-chosen">
+            <Thumb of={asset} />
+            <div className="sp-name"><b title={asset.name}>{asset.name}</b><span className="pathcell">{asset.type}</span></div>
+            {!preset && <button className="btn sm" onClick={() => setAsset(null)}>Change</button>}
+          </div>
         ) : (
           <>
-            <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name…" autoFocus />
-            <div className="so-pick">
-              {(found || []).map((a) => <button key={a.id} onClick={() => setAsset(a)}><b>{a.name}</b> <span className="pathcell">{a.type}</span></button>)}
-              {found && !found.length && <div className="pathcell" style={{ padding: 10 }}>No published asset matches.</div>}
+            <input className="ap-in" type="text" aria-label="Search assets" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name…" autoFocus />
+            <div className="ap-pick">
+              {(found || []).map((a) => (
+                <button key={a.id} onClick={() => setAsset(a)}><Thumb of={a} /><span className="sp-name" style={{ display: "block" }}><b title={a.name}>{a.name}</b><span>{a.type}</span></span></button>
+              ))}
             </div>
+            {!found ? <p className="pathcell">Loading…</p> : !found.length && <p className="pathcell">No published asset matches.</p>}
           </>
         )}
-      </Field>
-      <Field label="Date posted"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-      <Field label="Posted on">
-        {platforms.map((p) => (
-          <div key={p} className="so-plat">
-            <label className="so-tick"><input type="checkbox" checked={!!on[p]} onChange={() => tick(p)} /> {p}</label>
-            {on[p] && <>
-              <input type="text" aria-label={`${p} post link`} value={on[p].link} onChange={(e) => set(p, "link", e.target.value)} placeholder="Post link (optional)" />
-              <input type="number" min="0" aria-label={`${p} ad spend`} value={on[p].spend} onChange={(e) => set(p, "spend", e.target.value)} placeholder="Ad spend ₹" />
-            </>}
+      </section>
+
+      <section className="ap-sec">
+        <Step n={2} hint="Choose one or more">Where was it posted?</Step>
+        <div className="ap-tiles">
+          {platforms.map((p) => (
+            <button key={p} className={"ap-tile" + (on[p] ? " on" : "")} aria-pressed={!!on[p]} onClick={() => tick(p)}>
+              <PlatformIcon name={p} />{p}{on[p] && <span className="tick"><CheckCircleIcon sx={{ fontSize: 19 }} /></span>}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="ap-sec">
+        <Step n={3}>Post details</Step>
+        <Field label="Date posted"><input type="date" aria-label="Date posted" value={date} onChange={(e) => setDate(e.target.value)} style={{ maxWidth: 220 }} /></Field>
+        {!chosen.length ? <p className="pathcell" style={{ margin: 0 }}>Choose a platform above to add its link and ad spend.</p> : (
+          <div className="ap-rows">
+            <div className="ap-row cap"><span>Platform</span><span>Post link (optional)</span><span>Ad spend ₹ (optional)</span></div>
+            {chosen.map((p) => (
+              <div key={p} className="ap-row">
+                <span><PlatformIcon name={p} size={24} />{p}</span>
+                <input className="ap-in" type="text" aria-label={`${p} post link`} value={on[p].link} onChange={(e) => set(p, "link", e.target.value)} placeholder="https://…" />
+                <input className="ap-in" type="number" min="0" aria-label={`${p} ad spend`} value={on[p].spend} onChange={(e) => set(p, "spend", e.target.value)} placeholder="0" />
+              </div>
+            ))}
           </div>
-        ))}
-      </Field>
+        )}
+      </section>
     </Modal>
   );
 }

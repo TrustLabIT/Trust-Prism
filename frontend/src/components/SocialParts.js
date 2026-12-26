@@ -1,4 +1,27 @@
 // Small pieces shared by the Social Media pages.
+import InstagramIcon from "@mui/icons-material/Instagram";
+import FacebookIcon from "@mui/icons-material/Facebook";
+import YouTubeIcon from "@mui/icons-material/YouTube";
+import LinkedInIcon from "@mui/icons-material/LinkedIn";
+import WhatsAppIcon from "@mui/icons-material/WhatsApp";
+import GoogleIcon from "@mui/icons-material/Google";
+import PublicIcon from "@mui/icons-material/Public";
+import { previewMarkup } from "../utils/thumbs";
+
+const LOGOS = {
+  Instagram: [InstagramIcon, "linear-gradient(45deg,#F58529,#DD2A7B 55%,#8134AF)"], Facebook: [FacebookIcon, "#1877F2"], YouTube: [YouTubeIcon, "#E62117"],
+  LinkedIn: [LinkedInIcon, "#0A66C2"], WhatsApp: [WhatsAppIcon, "#128C7E"], "Google Business": [GoogleIcon, "#3B73D9"],
+};
+export function PlatformIcon({ name, size = 28 }) {
+  const [Icon, background] = LOGOS[name] || [PublicIcon, "#5B6B78"];
+  return <span className="sp-ic" aria-hidden="true" style={{ background, width: size, height: size }}><Icon sx={{ fontSize: Math.round(size * 0.64) }} /></span>;
+}
+
+// Takes a library asset, or anything with { name, preview, ext }
+export const Thumb = ({ of: a }) => (
+  <span className="sp-thumb" aria-hidden="true" dangerouslySetInnerHTML={{ __html: previewMarkup(a.master || !a.ext ? a : { ...a, master: { ext: a.ext } }) }} />
+);
+
 export function Modal({ title, onClose, children, foot }) {
   return (
     <div className="modal-scrim open" onClick={onClose}>

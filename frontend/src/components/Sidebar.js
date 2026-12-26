@@ -16,6 +16,11 @@ import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
 import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import FolderCopyOutlinedIcon from "@mui/icons-material/FolderCopyOutlined";
+import GavelOutlinedIcon from "@mui/icons-material/GavelOutlined";
+import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
 import { useApp } from "../context/AppContext";
 import { canLeave } from "../utils/navGuard";
 
@@ -23,6 +28,7 @@ import { canLeave } from "../utils/navGuard";
 const C = {
   library: "#12C48B", approvals: "#FF8C1A", shares: "#2288EE", published: "#33CC55",
   versions: "#976BFF", expired: "#FF5D5D", model: "#5FD3F3", invoice: "#F2B705", users: "#93A8B8", settings: "#FFC400",
+  workspace: "#FFC81F", social: "#FF8FC4", governance: "#C9B6FF", admin: "#8FD3FF",
   socialSummary: "#FF6FB1", socialPosts: "#4FC3F7", socialResponses: "#FFA94D",
 };
 
@@ -35,28 +41,36 @@ function readPinned() {
   catch { return wide; }
 }
 
-// One rail row: coloured icon tile + uppercase label + count pill. Collapsed: the icon tile only.
-function RailLink({ open, on, onClick, icon, label, color, count, tone = "ok", showZero = false }) {
-  const has = count > 0;
-  const showCount = count != null && (has || showZero);
+const Count = ({ count, tone = "ok", showZero = false }) => (count > 0 || (showZero && count != null)
+  ? <span className={"rl-ct " + tone + (count > 0 ? " has" : "")}>{count}</span> : null);
+
+// A main row: coloured icon + uppercase label + count. Collapsed: the icon only.
+function RailLink({ open, on, onClick, icon, label, color, count, tone = "ok", chevron, expanded }) {
   return (
-    <button className={"rl" + (on ? " on" : "")} style={{ "--ic": color }} onClick={onClick} aria-label={open ? undefined : label} title={open ? undefined : label}>
+    <button className={"rl" + (on ? " on" : "")} style={{ "--ic": color }} onClick={onClick}
+      aria-label={open ? undefined : label} title={open ? undefined : label} aria-expanded={chevron ? expanded : undefined}>
       <span className="rl-ic">
         {icon}
-        {!open && has && <span className={"rl-dot " + tone} />}
+        {!open && count > 0 && <span className={"rl-dot " + tone} />}
       </span>
       {open && <span className="rl-lb">{label}</span>}
-      {open && showCount && <span className={"rl-ct " + tone + (has ? " has" : "")}>{count}</span>}
+      {open && <Count count={count} tone={tone} />}
+      {open && chevron && <KeyboardArrowDownIcon className={"rl-chev" + (expanded ? " open" : "")} sx={{ fontSize: 19 }} />}
     </button>
   );
 }
 
-const Group = ({ open, label }) => (open ? <div className="rail-grp">{label}</div> : <div className="rail-sep" />);
+const GROUP_KEY = "tm.rail.groups";
+function readGroups() {
+  try { return JSON.parse(localStorage.getItem(GROUP_KEY)) || {}; } catch { return {}; }
+}
 
 /**
  * Sidebar (AIMS rail, as in TruSentinel): dark green gradient, 258px. Unpinned it collapses to 66px of icons
  * and opens over the page while hovered. The pin is remembered on this browser. On small screens it is
  * always the icon rail.
+ * Related pages sit in a group that opens and closes (as in AIMS). The group of the page you are on
+ * opens by itself; the others stay as you left them.
  */
 export default function Sidebar() {
   const { counts, libDomain, setLibDomain, perms, tax } = useApp();
@@ -90,8 +104,46 @@ export default function Sidebar() {
 
   const domItems = [{ id: "all", name: "All domains", color: "#8FB3A8" }].concat(tax.domains);
   const domCount = (id) => (id === "all" ? counts.total : counts.byDomain?.[id] || 0);
-  const ic = { fontSize: 19 };
-  const link = (to, props) => <RailLink open={open} on={view === to} onClick={() => nav("/" + to)} {...props} />;
+  const ic = { fontSize: 21 };
+  const sm = { fontSize: 18 };
+
+  const groups = [
+    { id: "workspace", label: "Workspace", icon: <FolderCopyOutlinedIcon sx={ic} />, color: C.workspace, items: [
+      { to: "library", label: "Asset Library", icon: <PhotoLibraryOutlinedIcon sx={sm} />, color: C.library, count: counts.total || 0, showZero: true },
+      { to: "approvals", label: "Approvals", icon: <TaskAltOutlinedIcon sx={sm} />, color: C.approvals, count: counts.inReview || 0, tone: "warn" },
+      { to: "shares", label: "Shared Links", icon: <LinkOutlinedIcon sx={sm} />, color: C.shares },
+      { to: "published", label: "Published", icon: <RocketLaunchOutlinedIcon sx={sm} />, color: C.published, count: counts.published || 0 },
+    ] },
+    { id: "social", label: "Social Media", icon: <ShareOutlinedIcon sx={ic} />, color: C.social, items: [
+      { to: "social-summary", label: "Summary", icon: <InsightsOutlinedIcon sx={sm} />, color: C.socialSummary },
+      { to: "social-posts", label: "Posts", icon: <CampaignOutlinedIcon sx={sm} />, color: C.socialPosts },
+      { to: "social-responses", label: "Responses", icon: <ForumOutlinedIcon sx={sm} />, color: C.socialResponses, count: counts.socialOpen || 0, tone: "warn" },
+    ] },
+    perms.canUpload && { to: "versions", label: "Version Tracker", icon: <HistoryOutlinedIcon sx={ic} />, color: C.versions, count: counts.drafts || 0, tone: "warn" },
+    { id: "governance", label: "Governance", icon: <GavelOutlinedIcon sx={ic} />, color: C.governance, items: [
+      { to: "expired", label: "Expired", icon: <EventBusyOutlinedIcon sx={sm} />, color: C.expired, count: counts.expired || 0, tone: "bad" },
+      { to: "model", label: "Taxonomy Model", icon: <AccountTreeOutlinedIcon sx={sm} />, color: C.model },
+    ] },
+    perms.canSeeInvoices && { to: "register-invoice", label: "Register Invoice", icon: <ReceiptLongOutlinedIcon sx={ic} />, color: C.invoice },
+    perms.canManageUsers && { id: "admin", label: "Admin", icon: <AdminPanelSettingsOutlinedIcon sx={ic} />, color: C.admin, items: [
+      { to: "users", label: "Settings & Users", icon: <GroupOutlinedIcon sx={sm} />, color: C.users },
+      { to: "settings", label: "Taxonomy & Dropdowns", icon: <TuneOutlinedIcon sx={sm} />, color: C.settings },
+    ] },
+  ].filter(Boolean);
+
+  const [opened, setOpened] = useState(readGroups);
+  const keepGroups = (next) => {
+    try { localStorage.setItem(GROUP_KEY, JSON.stringify(next)); } catch { /* storage blocked: this visit only */ }
+    return next;
+  };
+  const here = groups.find((g) => g.items && g.items.some((i) => i.to === view))?.id;
+  useEffect(() => { if (here) setOpened((o) => keepGroups({ ...o, [here]: true })); }, [here, view]);
+  const toggleGroup = (id) => {
+    // from the icon rail (keyboard), the first press opens the menu at this group
+    if (!open) { setHover(true); setOpened((o) => keepGroups({ ...o, [id]: true })); return; }
+    setOpened((o) => keepGroups({ ...o, [id]: !o[id] }));
+  };
+  const onBlur = (e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setHover(false); };
 
   return (
     <div className={"railwrap" + (pinned ? " pinned" : "")}>
@@ -100,6 +152,7 @@ export default function Sidebar() {
         aria-label="Main menu"
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
+        onBlur={onBlur}
       >
         <div className="rail-head">
           <div className="brand">
@@ -126,53 +179,41 @@ export default function Sidebar() {
             </button>
           )}
 
-          <Group open={open} label="Workspace" />
-          {link("library", { icon: <PhotoLibraryOutlinedIcon sx={ic} />, label: "Asset Library", color: C.library, count: counts.total || 0, showZero: true })}
-          {open && (
-            <div className="subnav">
-              {domItems.map((d) => (
-                <button key={d.id} className={"dnav" + (onLib && libDomain === d.id ? " on" : "")} onClick={() => goDomain(d.id)}>
-                  <span className="dot" style={{ background: d.id === "all" ? "#8FB3A8" : d.color === "#16624C" ? "#3FBF9A" : d.color }} />
-                  <span className="dn">{d.name}</span>
-                  <span className="ct2">{domCount(d.id)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {link("approvals", { icon: <TaskAltOutlinedIcon sx={ic} />, label: "Approvals", color: C.approvals, count: counts.inReview || 0, tone: "warn" })}
-          {link("shares", { icon: <LinkOutlinedIcon sx={ic} />, label: "Shared Links", color: C.shares })}
-          {link("published", { icon: <RocketLaunchOutlinedIcon sx={ic} />, label: "Published", color: C.published, count: counts.published || 0 })}
-
-          <Group open={open} label="Social Media" />
-          {link("social-summary", { icon: <InsightsOutlinedIcon sx={ic} />, label: "Summary", color: C.socialSummary })}
-          {link("social-posts", { icon: <CampaignOutlinedIcon sx={ic} />, label: "Posts", color: C.socialPosts })}
-          {link("social-responses", { icon: <ForumOutlinedIcon sx={ic} />, label: "Responses", color: C.socialResponses, count: counts.socialOpen || 0, tone: "warn" })}
-
-          {perms.canUpload && (
-            <>
-              <Group open={open} label="Create" />
-              {link("versions", { icon: <HistoryOutlinedIcon sx={ic} />, label: "Version Tracker", color: C.versions, count: counts.drafts || 0, tone: "warn" })}
-            </>
-          )}
-
-          <Group open={open} label="Governance" />
-          {link("expired", { icon: <EventBusyOutlinedIcon sx={ic} />, label: "Expired", color: C.expired, count: counts.expired || 0, tone: "bad" })}
-          {link("model", { icon: <AccountTreeOutlinedIcon sx={ic} />, label: "Taxonomy Model", color: C.model })}
-
-          {perms.canSeeInvoices && (
-            <>
-              <Group open={open} label="Payment activity" />
-              {link("register-invoice", { icon: <ReceiptLongOutlinedIcon sx={ic} />, label: "Register Invoice", color: C.invoice })}
-            </>
-          )}
-
-          {perms.canManageUsers && (
-            <>
-              <Group open={open} label="Admin" />
-              {link("users", { icon: <GroupOutlinedIcon sx={ic} />, label: "Settings & Users", color: C.users })}
-              {link("settings", { icon: <TuneOutlinedIcon sx={ic} />, label: "Taxonomy & Dropdowns", color: C.settings })}
-            </>
-          )}
+          {groups.map((g) => {
+            if (!g.items) return <RailLink key={g.to} {...g} open={open} on={view === g.to} onClick={() => nav("/" + g.to)} />;
+            const expanded = !!opened[g.id];
+            // a closed group still says that something inside is waiting
+            const alerts = g.items.filter((i) => i.count > 0 && (i.tone === "warn" || i.tone === "bad"));
+            const waiting = expanded && open ? 0 : alerts.reduce((n, i) => n + i.count, 0);
+            return (
+              <div className="rgrp" key={g.id}>
+                <RailLink open={open} on={here === g.id} onClick={() => toggleGroup(g.id)} icon={g.icon} label={g.label} color={g.color}
+                  count={waiting} tone={alerts.some((i) => i.tone === "bad") ? "bad" : "warn"} chevron expanded={expanded} />
+                {open && expanded && (
+                  <div className="rsub">
+                    {g.items.map((i) => (
+                      <div key={i.to}>
+                        <button className={"rs" + (view === i.to ? " on" : "")} style={{ "--ic": i.color }} aria-current={view === i.to ? "page" : undefined} onClick={() => nav("/" + i.to)}>
+                          <span className="rs-ic">{i.icon}</span><span className="rs-lb">{i.label}</span><Count {...i} />
+                        </button>
+                        {i.to === "library" && onLib && (
+                          <div className="subnav">
+                            {domItems.map((d) => (
+                              <button key={d.id} className={"dnav" + (libDomain === d.id ? " on" : "")} onClick={() => goDomain(d.id)}>
+                                <span className="dot" style={{ background: d.id === "all" ? "#8FB3A8" : d.color === "#16624C" ? "#3FBF9A" : d.color }} />
+                                <span className="dn">{d.name}</span>
+                                <span className="ct2">{domCount(d.id)}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="side-foot">
