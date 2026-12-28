@@ -72,10 +72,10 @@ export default function Topbar() {
         {group && <><span className="g">{group}</span><span className="g">›</span></>}
         <span className="p">{page}</span>
       </div>
-      <div className="search">
+      {perms.sees("library") && <div className="search">
         <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
         <input value={search} onChange={onSearch} placeholder="Search assets, types, campaigns, centres…" />
-      </div>
+      </div>}
       <div className="tb-sp" />
       <span className="tb-date">{today}</span>
       <span className="tb-div" />

@@ -114,6 +114,7 @@ export default function SocialPosts() {
         : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <>{word ? <b>No added posts match “{dq.trim()}”</b> : <><b>No posts here</b>Posts appear once you add where a published asset was posted.</>}</>}</div>
         : (
           <>
+            <p className="pathcell sp-hint"><b>People reached</b>: how many different people saw the post. <b>Total views</b>: how many times it was seen; one person can see it many times.</p>
             <div className="sp-list">
               {list.items.map((p) => (
                 <article className="sp-post" key={p.id}>
@@ -125,14 +126,15 @@ export default function SocialPosts() {
                     <AutoNote post={p} canEdit={perms.canEditSocial} onFix={() => setEditing(p)} />
                   </div>
                   <div className="sp-nums">
-                    <div><b>{p.numbers ? num(p.numbers.reach) : "—"}</b><span>Reached</span></div>
+                    <div><b>{p.numbers ? num(p.numbers.reach) : "—"}</b><span>People reached</span></div>
+                    <div><b>{p.numbers && (p.numbers.views || !p.numbers.reach) ? num(p.numbers.views) : "—"}</b><span>Total views</span></div>
                     <div><b>{p.numbers ? num(p.numbers.likes) : "—"}</b><span>Likes</span></div>
                     <div><b>{p.responses}</b><span>Responses</span>{p.open > 0 && <em>{p.open} waiting</em>}</div>
                     <div><b>{p.bookings}</b><span>Bookings</span>{p.revenue > 0 && <em className="g">{inr(p.revenue)}</em>}</div>
                     <div><b>{p.spend ? inr(p.spend) : "—"}</b><span>Ad spend</span></div>
                   </div>
                   <div className="sp-acts">
-                    <button className="btn sm" onClick={() => navigate(`/social-responses?post=${p.id}`)}>Responses</button>
+                    {perms.sees("social-responses") && <button className="btn sm" onClick={() => navigate(`/social-responses?post=${p.id}`)}>Responses</button>}
                     <button className={"btn sm" + (perms.canEditSocial && !p.numbers ? " p" : "")} onClick={() => setEditing(p)}>{!perms.canEditSocial ? "View" : p.numbers ? "Update" : "Add numbers"}</button>
                   </div>
                 </article>

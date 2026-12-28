@@ -119,17 +119,19 @@ export default function Sidebar() {
       { to: "social-posts", label: "Posts", icon: <CampaignOutlinedIcon sx={sm} />, color: C.socialPosts },
       { to: "social-responses", label: "Responses", icon: <ForumOutlinedIcon sx={sm} />, color: C.socialResponses, count: counts.socialOpen || 0, tone: "warn" },
     ] },
-    perms.canUpload && { to: "versions", label: "Version Tracker", icon: <HistoryOutlinedIcon sx={ic} />, color: C.versions, count: counts.drafts || 0, tone: "warn" },
+    { to: "versions", label: "Version Tracker", icon: <HistoryOutlinedIcon sx={ic} />, color: C.versions, count: counts.drafts || 0, tone: "warn" },
     { id: "governance", label: "Governance", icon: <GavelOutlinedIcon sx={ic} />, color: C.governance, items: [
       { to: "expired", label: "Expired", icon: <EventBusyOutlinedIcon sx={sm} />, color: C.expired, count: counts.expired || 0, tone: "bad" },
       { to: "model", label: "Taxonomy Model", icon: <AccountTreeOutlinedIcon sx={sm} />, color: C.model },
     ] },
-    perms.canSeeInvoices && { to: "register-invoice", label: "Register Invoice", icon: <ReceiptLongOutlinedIcon sx={ic} />, color: C.invoice },
+    { to: "register-invoice", label: "Register Invoice", icon: <ReceiptLongOutlinedIcon sx={ic} />, color: C.invoice },
     perms.canManageUsers && { id: "admin", label: "Admin", icon: <AdminPanelSettingsOutlinedIcon sx={ic} />, color: C.admin, items: [
       { to: "users", label: "Settings & Users", icon: <GroupOutlinedIcon sx={sm} />, color: C.users },
       { to: "settings", label: "Taxonomy & Dropdowns", icon: <TuneOutlinedIcon sx={sm} />, color: C.settings },
     ] },
-  ].filter(Boolean);
+  ].filter(Boolean)
+    .map((g) => (g.items && g.id !== "admin" ? { ...g, items: g.items.filter((i) => perms.sees(i.to)) } : g))
+    .filter((g) => (g.items ? g.items.length : perms.sees(g.to)));
 
   const [opened, setOpened] = useState(readGroups);
   const keepGroups = (next) => {
@@ -173,7 +175,7 @@ export default function Sidebar() {
         </div>
 
         <div className="rail-body">
-          {perms.canUpload && (
+          {perms.sees("upload") && (
             <button className={"rail-cta" + (view === "upload" ? " on" : "")} onClick={() => nav("/upload")} aria-label="New asset" title={open ? undefined : "New asset"}>
               <AddIcon sx={{ fontSize: 20 }} />{open && "New asset"}
             </button>

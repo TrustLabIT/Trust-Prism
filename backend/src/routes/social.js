@@ -1,5 +1,5 @@
 const express = require("express");
-const { protect } = require("../middleware/auth");
+const { protect, menu } = require("../middleware/auth");
 const ctrl = require("../controllers/socialController");
 
 const router = express.Router();
@@ -9,25 +9,28 @@ router.use(protect);
 router.use((req, res, next) => (req.method !== "GET" && req.user.role === "Viewer"
   ? res.status(403).json({ error: "You have view-only access" }) : next()));
 
-router.get("/options", ctrl.options);
-router.get("/summary", ctrl.summary);
-router.get("/waiting", ctrl.waiting);
+const posts = menu("social-posts");
+const responses = menu("social-responses");
 
-router.get("/sync", ctrl.syncStatus);
-router.post("/sync", ctrl.syncNow);
-router.get("/our-posts", ctrl.ourPosts);
-router.get("/match", ctrl.matchStatus);
-router.post("/match", ctrl.matchStart);
-router.post("/match/save", ctrl.matchSave);
+router.get("/options", menu("social-summary", "social-posts", "social-responses"), ctrl.options);
+router.get("/summary", menu("social-summary"), ctrl.summary);
+router.get("/waiting", posts, ctrl.waiting);
 
-router.get("/posts", ctrl.listPosts);
-router.post("/posts", ctrl.createPosts);
-router.patch("/posts/:id", ctrl.updatePost);
-router.delete("/posts/:id", ctrl.removePost);
+router.get("/sync", posts, ctrl.syncStatus);
+router.post("/sync", posts, ctrl.syncNow);
+router.get("/our-posts", posts, ctrl.ourPosts);
+router.get("/match", posts, ctrl.matchStatus);
+router.post("/match", posts, ctrl.matchStart);
+router.post("/match/save", posts, ctrl.matchSave);
 
-router.get("/responses", ctrl.listResponses);
-router.post("/responses", ctrl.createResponse);
-router.patch("/responses/:id", ctrl.updateResponse);
-router.delete("/responses/:id", ctrl.removeResponse);
+router.get("/posts", menu("social-posts", "social-responses"), ctrl.listPosts);
+router.post("/posts", posts, ctrl.createPosts);
+router.patch("/posts/:id", posts, ctrl.updatePost);
+router.delete("/posts/:id", posts, ctrl.removePost);
+
+router.get("/responses", responses, ctrl.listResponses);
+router.post("/responses", responses, ctrl.createResponse);
+router.patch("/responses/:id", responses, ctrl.updateResponse);
+router.delete("/responses/:id", responses, ctrl.removeResponse);
 
 module.exports = router;

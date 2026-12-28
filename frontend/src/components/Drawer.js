@@ -206,8 +206,8 @@ export default function Drawer() {
 
         <div className="dact">
           <button className="btn p" onClick={dl} disabled={!a.master}>↓ Download {a.master ? "original" : ""}</button>
-          {(a.status === "Approved" || a.status === "Live") && <button className="btn" onClick={() => setShareOpen(true)}>↗ Share</button>}
-          {(a.status === "Approved" || a.status === "Live") && canModerate && <button className="btn" onClick={addChanges} title="Send back to the Version Tracker as the next version">✎ Add changes</button>}
+          {perms.sees("shares") && (a.status === "Approved" || a.status === "Live") && <button className="btn" onClick={() => setShareOpen(true)}>↗ Share</button>}
+          {perms.sees("versions") && (a.status === "Approved" || a.status === "Live") && canModerate && <button className="btn" onClick={addChanges} title="Send back to the Version Tracker as the next version">✎ Add changes</button>}
           {acts}
         </div>
       </aside>

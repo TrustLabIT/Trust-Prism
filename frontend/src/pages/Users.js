@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "../context/AppContext";
 import { initials } from "../utils/tm";
 import { confirmDialog } from "../components/Dialogs";
+import { MENU_GROUPS, roleAllows } from "../utils/menus";
 
 const ROLES = ["Brand Manager", "Reviewer", "Publisher", "Content Editor", "Agency Contributor", "Viewer"];
 
@@ -74,7 +75,7 @@ export default function Users() {
                 <td><span className={"tagc " + (u.type === "External" ? "tc-i" : "tc-v")}>{u.type}</span></td>
                 <td className="pathcell">{u.org === "Internal" ? "Internal" : u.org}</td>
                 <td>{roleTag(u.role)}</td>
-                <td><span className={"tagc " + (u.scope === "all" ? "tc-dl" : "tc-v")}>{u.scope === "all" ? "All work" : "Own work"}</span></td>
+                <td><span className={"tagc " + (u.scope === "all" ? "tc-dl" : "tc-v")}>{u.scope === "all" ? "All work" : "Own work"}</span>{u.role !== "Super Admin" && u.menus && <div className="pathcell">{u.menus.length} {u.menus.length === 1 ? "menu" : "menus"}</div>}</td>
                 <td><span className={"tagc " + (u.status === "Active" ? "tc-dl" : "tc-i")}>{u.status}</span></td>
                 <td>
                   <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
@@ -100,6 +101,37 @@ export default function Users() {
   );
 }
 
+// All menus, or only the ticked ones. `value` is null for all.
+function MenuPicker({ value, onChange, groups }) {
+  const flip = (ids, on) => onChange(on ? [...new Set([...value, ...ids])] : value.filter((x) => !ids.includes(x)));
+  return (
+    <div className="field">
+      <label htmlFor="user-menus">Sidebar menus</label>
+      <select id="user-menus" value={value ? "some" : "all"} onChange={(e) => onChange(e.target.value === "all" ? null : [])}>
+        <option value="all">All menus</option><option value="some">Only the menus I tick</option>
+      </select>
+      {value && (
+        <div className="mn-box">
+          {groups.map(([name, items]) => {
+            const ids = items.map(([id]) => id);
+            const n = ids.filter((id) => value.includes(id)).length;
+            return (
+              <div key={name} role="group" aria-label={name}>
+                {items.length > 1 && (
+                  <label className="mn-all"><input type="checkbox" checked={n === ids.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < ids.length; }} onChange={(e) => flip(ids, e.target.checked)} />{name}</label>
+                )}
+                {items.map(([id, label]) => (
+                  <label key={id} className={items.length > 1 ? "in" : "mn-all"}><input type="checkbox" checked={value.includes(id)} onChange={(e) => flip([id], e.target.checked)} />{label}</label>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function UserModal({ editUser, onClose, addUser, updateUser, setUserPassword, toast }) {
   const [name, setName] = useState(editUser?.name || "");
   const [email, setEmail] = useState(editUser?.email || "");
@@ -107,11 +139,18 @@ function UserModal({ editUser, onClose, addUser, updateUser, setUserPassword, to
   const [org, setOrg] = useState(editUser?.org || "Internal");
   const [role, setRole] = useState(editUser?.role && editUser.role !== "Super Admin" ? editUser.role : "Content Editor");
   const [scope, setScope] = useState(editUser?.scope || "own");
+  const [menus, setMenus] = useState(editUser?.menus || null); // null = all
   const [pwd, setPwd] = useState("");
   const [busy, setBusy] = useState(false);
   const isSuper = editUser?.role === "Super Admin";
 
+  // only what this role can open is offered
+  const groups = MENU_GROUPS.map(([g, items]) => [g, items.filter(([id]) => roleAllows({ role, type }, id))]).filter(([, items]) => items.length);
+  const offered = groups.flatMap(([, items]) => items.map(([id]) => id));
+
   const save = async () => {
+    const picked = menus && menus.filter((id) => offered.includes(id));
+    if (!isSuper && picked && !picked.length) return toast("Tick at least one menu");
     if (!name.trim() || !email.trim()) return toast("Name and email are required");
     let o = type === "Internal" ? "Internal" : org.trim();
     if (type === "External" && !o) return toast("Enter the agency name");
@@ -119,11 +158,11 @@ function UserModal({ editUser, onClose, addUser, updateUser, setUserPassword, to
     setBusy(true);
     try {
       if (editUser) {
-        if (!isSuper) await updateUser(editUser.id, { name: name.trim(), email: email.trim(), role, type, org: o, scope });
+        if (!isSuper) await updateUser(editUser.id, { name: name.trim(), email: email.trim(), role, type, org: o, scope, menus: picked });
         if (pwd) await setUserPassword(editUser.id, pwd);
         toast(pwd ? `${name.trim()} updated · password changed` : `${name.trim()} updated`);
       } else {
-        const res = await addUser({ name: name.trim(), email: email.trim(), role, type, org: o, scope, password: pwd || undefined });
+        const res = await addUser({ name: name.trim(), email: email.trim(), role, type, org: o, scope, menus: picked, password: pwd || undefined });
         toast(res.tempPassword ? `Added ${name.trim()} · temp password: ${res.tempPassword}` : `Added ${name.trim()}`);
       }
       onClose();
@@ -155,6 +194,7 @@ function UserModal({ editUser, onClose, addUser, updateUser, setUserPassword, to
               <div className="field"><label>Access</label>
                 <select value={scope} onChange={(e) => setScope(e.target.value)}><option value="own">Own work only</option><option value="all">All work</option></select></div>
             </div>
+            <MenuPicker value={menus} onChange={setMenus} groups={groups} />
           </>}
           <div className="field"><label>{editUser ? "New password (leave blank to keep current)" : "Password (optional — auto-generated if blank)"}</label>
             <input type="text" value={pwd} onChange={(e) => setPwd(e.target.value)} placeholder="min 6 characters" autoComplete="new-password" /></div>

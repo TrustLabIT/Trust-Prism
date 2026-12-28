@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 const { jwt: jwtCfg } = require("../config/env");
 const User = require("../models/User");
+const { hasMenu } = require("../config/menus");
 
 // Verifies the Bearer token and attaches the live user document to req.user
 async function protect(req, res, next) {
@@ -29,4 +30,8 @@ function requireSuperAdmin(req, res, next) {
   next();
 }
 
-module.exports = { protect, requireSuperAdmin };
+// Route guard: the user must have one of these sidebar menus
+const menu = (...ids) => (req, res, next) => (hasMenu(req.user, ids)
+  ? next() : res.status(403).json({ error: "You don't have access to this page. Ask a Super Admin." }));
+
+module.exports = { protect, requireSuperAdmin, menu };

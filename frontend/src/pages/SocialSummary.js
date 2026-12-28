@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { useApp } from "../context/AppContext";
 import { DateRange, PlatformSelect } from "../components/SocialParts";
 import { fmtDate } from "../utils/tm";
 import { num, inr, fmtWait, queryOf, useSocialOptions } from "../utils/social";
@@ -58,6 +59,8 @@ export default function SocialSummary() {
 }
 
 function Overview({ d, navigate, filters }) {
+  const { perms } = useApp();
+  const toResponses = perms.sees("social-responses");
   // the list opens with the same dates and platform, so it shows the same responses
   const list = (more) => "/social-responses?" + queryOf({ ...filters, ...more });
   const have = (key) => d.accounts.filter((a) => a[key] != null);
@@ -110,7 +113,7 @@ function Overview({ d, navigate, filters }) {
         <div className="sv-card">
           <h3>Needs attention</h3>
           <ul className="sv-att">
-            {notes.map(([kind, title, text, to]) => <li key={title} className={kind}><b>{title}</b> {text} {to && <button onClick={() => navigate(to)}>See them</button>}</li>)}
+            {notes.map(([kind, title, text, to]) => <li key={title} className={kind}><b>{title}</b> {text} {to && perms.sees(to.slice(1).split("?")[0]) && <button onClick={() => navigate(to)}>See them</button>}</li>)}
             {!notes.length && <li className="ok"><b>Nothing needs attention.</b></li>}
           </ul>
         </div>
@@ -129,7 +132,7 @@ function Overview({ d, navigate, filters }) {
         <div className="so-scroll"><table className="lst">
           <thead><tr><th>Top posts</th><th className="n">Reach</th><th className="n">Responses</th><th className="n">Leads</th><th className="n">Bookings</th><th className="n">Value</th></tr></thead>
           <tbody>{d.top.map((p) => (
-            <tr key={p.id} onClick={() => navigate(`/social-responses?post=${p.id}`)}>
+            <tr key={p.id} style={toResponses ? undefined : { cursor: "default" }} onClick={toResponses ? () => navigate(`/social-responses?post=${p.id}`) : undefined}>
               <td><div className="sv-ttl">{p.title}</div><span className="pathcell">{p.platform} · {p.type} · {fmtDate(p.date)}</span></td>
               <td className="n">{p.numbers ? num(p.numbers.reach) : "—"}</td><td className="n">{num(p.responses)}</td><td className="n">{num(p.leads)}</td><td className="n">{num(p.bookings)}</td><td className="n">{inr(p.revenue)}</td>
             </tr>

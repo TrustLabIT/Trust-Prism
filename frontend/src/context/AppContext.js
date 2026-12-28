@@ -17,6 +17,7 @@ import {
   toggleScope as toggleScopeThunk, setPassword as setPasswordThunk, removeUser as removeUserThunk,
 } from "../store/usersSlice";
 import { fetchTaxonomy as fetchTaxonomyThunk, saveTaxonomy as saveTaxonomyThunk } from "../store/taxonomySlice";
+import { canSee } from "../utils/menus";
 import { login as loginThunk, logout as logoutAction } from "../store/authSlice";
 
 const APPROVER_ROLES = ["Super Admin"]; // only the admin approves/rejects/publishes
@@ -78,6 +79,7 @@ export function useApp() {
   const role = user.role || "";
   const inside = !!role && user.type !== "External" && role !== "Agency Contributor"; // not an outside agency
   const perms = {
+    sees: (id) => canSee(user, id),               // the sidebar menus this user has
     isSuperAdmin: role === "Super Admin",
     isApprover: APPROVER_ROLES.includes(role),
     canSelfPublish: role === "Publisher",        // can govern their OWN assets end-to-end
@@ -85,7 +87,7 @@ export function useApp() {
     canUpload: role !== "Viewer" && !!role,
     canEditSocial: role !== "Viewer" && !!role,   // social posts + responses
     canManageUsers: role === "Super Admin",
-    canSeeInvoices: inside,                      // Register invoice; the server checks all three again
+    canSeeInvoices: canSee(user, "register-invoice"),                      // Register invoice; the server checks all three again
     canRegisterInvoice: inside && role !== "Viewer",
     canDeleteInvoice: inside && role === "Super Admin",
     canManageSettings: role === "Super Admin",   // taxonomy + users share "settings access"

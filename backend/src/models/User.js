@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const { MENUS } = require("../config/menus");
 
 const ROLES = ["Super Admin", "Brand Manager", "Reviewer", "Publisher", "Content Editor", "Agency Contributor", "Viewer"];
 
@@ -12,6 +13,7 @@ const userSchema = new mongoose.Schema(
     type: { type: String, enum: ["Internal", "External"], default: "Internal" },
     org: { type: String, default: "Internal" },       // "Internal" or an agency name
     scope: { type: String, enum: ["own", "all"], default: "own" },
+    menus: { type: [{ type: String, enum: MENUS }], default: null }, // sidebar menus given; null = all the role allows
     status: { type: String, enum: ["Active", "Invited", "Disabled"], default: "Active" },
     matchUuid: { type: String, default: null, index: true }, // PACE cross-app person key (identity-hub provisioning)
   },

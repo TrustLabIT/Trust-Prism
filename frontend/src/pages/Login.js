@@ -24,7 +24,7 @@ export default function Login() {
     setError("");
     try {
       await login(email.trim(), password);
-      navigate("/library", { replace: true });
+      navigate("/", { replace: true });
     } catch (err) {
       setError(err.message || "Login failed");
     }

@@ -19,6 +19,7 @@ import RegisterInvoice from "./pages/RegisterInvoice";
 import SocialSummary from "./pages/SocialSummary";
 import SocialPosts from "./pages/SocialPosts";
 import SocialResponses from "./pages/SocialResponses";
+import { given, firstPage } from "./utils/menus";
 
 export default function App() {
   const dispatch = useDispatch();
@@ -32,29 +33,33 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // a page whose menu this user was not given opens their first page instead
+  const home = user ? firstPage(user) : "library";
+  const page = (id, element) => <Route path={"/" + id} element={user && !given(user, id) ? <Navigate to="/" replace /> : element} />;
+
   if (booting) return <div className="empty" style={{ margin: 120 }}>Loading TrustMark…</div>;
 
   return (
     <Routes>
       <Route path="/s/:token" element={<PublicShare />} />
-      <Route path="/login" element={user ? <Navigate to="/library" replace /> : <Login />} />
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
       <Route element={user ? <Layout /> : <Navigate to="/login" replace />}>
-        <Route index element={<Navigate to="/library" replace />} />
-        <Route path="/library" element={<Library />} />
-        <Route path="/approvals" element={<Approvals />} />
-        <Route path="/shares" element={<Shares />} />
-        <Route path="/upload" element={<Upload />} />
-        <Route path="/versions" element={<Versions />} />
-        <Route path="/published" element={<Published />} />
-        <Route path="/social-summary" element={<SocialSummary />} />
-        <Route path="/social-posts" element={<SocialPosts />} />
-        <Route path="/social-responses" element={<SocialResponses />} />
-        <Route path="/expired" element={<Expired />} />
-        <Route path="/register-invoice" element={<RegisterInvoice />} />
+        <Route index element={home ? <Navigate to={"/" + home} replace /> : <div className="empty"><b>No pages yet</b>Ask a Super Admin to give you access.</div>} />
+        {page("library", <Library />)}
+        {page("approvals", <Approvals />)}
+        {page("shares", <Shares />)}
+        {page("upload", <Upload />)}
+        {page("versions", <Versions />)}
+        {page("published", <Published />)}
+        {page("social-summary", <SocialSummary />)}
+        {page("social-posts", <SocialPosts />)}
+        {page("social-responses", <SocialResponses />)}
+        {page("expired", <Expired />)}
+        {page("register-invoice", <RegisterInvoice />)}
         <Route path="/users" element={<Users />} />
         <Route path="/settings" element={<Settings />} />
-        <Route path="/model" element={<TaxonomyModel />} />
-        <Route path="*" element={<Navigate to="/library" replace />} />
+        {page("model", <TaxonomyModel />)}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );

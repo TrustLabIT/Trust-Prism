@@ -13,7 +13,7 @@
  *   POST /api/register-invoice/delete             {no}: Super Admins only; AIMS refuses once LedgerTrace has it
  */
 const express = require('express')
-const { protect } = require('../middleware/auth')
+const { protect, menu } = require('../middleware/auth')
 const { registerInvoice: conf } = require('../config/env')
 
 const router = express.Router()
@@ -30,7 +30,7 @@ const mayDelete = (req, res, next) => (req.user.role === 'Super Admin' ? next() 
 
 const fail = (res, status, error, more) => res.status(status).json({ ok: false, error, ...more })
 
-router.use(protect, insideOnly)
+router.use(protect, insideOnly, menu('register-invoice'))
 
 /** One call to AIMS. Answers the request itself and returns null when there is no answer to pass on. */
 async function ask(res, what, { params, body, seconds = 30 } = {}) {

@@ -2,6 +2,15 @@ const crypto = require("crypto");
 const User = require("../models/User");
 const { asyncHandler } = require("../middleware/error");
 const { parsePage, paginate } = require("../utils/paginate");
+const { MENUS } = require("../config/menus");
+
+// null = every menu; otherwise the chosen ones, at least one
+function menusOf(v) {
+  if (v === null || v === undefined) return null;
+  if (!Array.isArray(v) || v.some((m) => !MENUS.includes(m))) throw Object.assign(new Error("Unknown menu"), { status: 400 });
+  if (!v.length) throw Object.assign(new Error("Tick at least one menu"), { status: 400 });
+  return MENUS.filter((m) => v.includes(m));
+}
 
 // GET /api/users?page=&limit=&q=&type=&scope=&role=&status=  (Super Admin only)
 const list = asyncHandler(async (req, res) => {
@@ -37,6 +46,7 @@ const create = asyncHandler(async (req, res) => {
     type: external ? "External" : "Internal",
     org: external ? b.org.trim() : "Internal",
     scope: b.scope === "all" ? "all" : "own",
+    menus: menusOf(b.menus),
     status: "Invited",
   });
   res.status(201).json({ user: user.toJSON(), tempPassword: b.password ? undefined : tempPassword });
@@ -61,6 +71,7 @@ const update = asyncHandler(async (req, res) => {
   if (b.email !== undefined && b.email.trim()) set.email = b.email.trim().toLowerCase();
   if (b.role !== undefined && b.role !== "Super Admin") set.role = b.role;
   if (b.scope !== undefined) set.scope = b.scope === "all" ? "all" : "own";
+  if (b.menus !== undefined) set.menus = menusOf(b.menus);
   if (b.type !== undefined) {
     set.type = b.type === "External" ? "External" : "Internal";
     set.org = set.type === "External" ? (b.org || "").trim() : "Internal";
