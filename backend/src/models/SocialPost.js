@@ -24,6 +24,16 @@ const socialPostSchema = new mongoose.Schema(
     spend: { type: Number, default: 0, min: 0 }, // advertising spend, rupees
     readings: { type: [readingSchema], default: [] },
 
+    // automatic update (services/socialSync.js). `at` with no externalId: not found among our posts.
+    sync: {
+      externalId: { type: String, default: "" },
+      at: { type: Date, default: null },
+      insightsAt: { type: Date, default: null },
+      comments: { type: Number, default: 0 },
+      commentsAt: { type: Date, default: null },
+      skip: { type: [String], default: [] }, // comments deleted here; not to be brought back
+    },
+
     // copied from the asset, so the asset's own visibility rule works here too
     owner: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     org: { type: String, default: "Internal" },

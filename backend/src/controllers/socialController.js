@@ -1,5 +1,6 @@
 // Social Media: where each Live asset was posted, what people said back, and what came of it.
-// Everything is typed in by the team; nothing is read from or sent to another system.
+// Typed in by the team, plus the likes and comments services/socialSync.js reads from
+// Facebook and Instagram. Nothing is ever sent to another system.
 const mongoose = require("mongoose");
 const Asset = require("../models/Asset");
 const SocialPost = require("../models/SocialPost");
@@ -9,6 +10,10 @@ const { asyncHandler } = require("../middleware/error");
 const { parsePage, paginate } = require("../utils/paginate");
 const S = require("../config/social");
 const s3 = require("../services/s3");
+const meta = require("../services/meta");
+const socialSync = require("../services/socialSync");
+const SyncState = require("../models/SyncState");
+const { postKey } = require("../utils/postLink");
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
@@ -81,11 +86,21 @@ async function pictureOf(a) {
   return { preview: key ? await s3.presignDownload(key, 6 * 3600).catch(() => null) : null, ext: m.ext || "" };
 }
 
+// How a post gets its figures: "on" by itself, "soon" at the next update,
+// "nolink"/"badlink"/"notfound" when it can't, "" for platforms we don't read
+function autoOf(p) {
+  if (!socialSync.connected() || !socialSync.PLATFORMS.includes(p.platform)) return "";
+  if (!p.link) return "nolink";
+  if (!postKey(p.platform, p.link)) return "badlink";
+  const s = p.sync || {};
+  return !s.at ? "soon" : s.externalId ? "on" : "notfound";
+}
+
 function postCard(p, t = {}) {
   const last = p.readings[p.readings.length - 1];
   return {
     id: String(p._id), asset: String(p.asset), title: p.title, type: p.type, platform: p.platform,
-    date: p.date, link: p.link, spend: p.spend, by: p.byName,
+    date: p.date, link: p.link, spend: p.spend, by: p.byName, auto: autoOf(p),
     numbers: last ? Object.fromEntries(S.NUMBERS.map((k) => [k, last[k]])) : null,
     readings: p.readings.map((r) => ({ ...Object.fromEntries(S.NUMBERS.map((k) => [k, r[k]])), at: r.at, by: r.byName })),
     responses: t.responses || 0, open: t.open || 0, bookings: t.bookings || 0, revenue: t.revenue || 0,
@@ -98,7 +113,7 @@ function responseCard(r) {
     from: r.from, city: r.city, text: r.text, category: r.category, categoryName: c ? c.name : r.category,
     team: c ? c.team : "", sentiment: r.sentiment, receivedAt: r.receivedAt, dueAt: r.dueAt,
     firstReplyAt: r.firstReplyAt, late: isLate(r), status: r.status, bookingNo: r.bookingNo, bookingAmount: r.bookingAmount,
-    log: r.log.map((l) => ({ at: l.at, by: l.byName, text: l.text })),
+    auto: !!r.externalId, log: r.log.map((l) => ({ at: l.at, by: l.byName, text: l.text })),
   };
 }
 
@@ -185,7 +200,10 @@ const updatePost = asyncHandler(async (req, res) => {
   const p = await findOwn(SocialPost, req, "Post");
   const b = req.body || {};
   if (b.date !== undefined) p.date = dayOf(b.date);
-  if (b.link !== undefined) p.link = linkOf(b.link);
+  if (b.link !== undefined && linkOf(b.link) !== p.link) {
+    p.link = linkOf(b.link);
+    p.sync = { skip: p.sync ? p.sync.skip : [] }; // another post now: match it again
+  }
   if (b.spend !== undefined) p.spend = str(b.spend) === "" ? 0 : amount(b.spend, "Ad spend");
   if (b.numbers && typeof b.numbers === "object") {
     const last = p.readings[p.readings.length - 1];
@@ -208,6 +226,36 @@ const removePost = asyncHandler(async (req, res) => {
   if (await SocialResponse.exists({ post: p._id })) throw bad("This post has responses, so it can't be deleted");
   await p.deleteOne();
   res.json({ ok: true, id: req.params.id });
+});
+
+/* ---------------- automatic update ---------------- */
+
+const syncStatus = asyncHandler(async (req, res) => {
+  const s = (await SyncState.findById("meta").lean()) || {};
+  res.json({
+    connected: socialSync.connected(), lastAt: s.finishedAt || null, error: s.error || "",
+    running: !!s.lockedUntil && s.lockedUntil > new Date(),
+  });
+});
+
+// Starts an update and answers at once; it can take a minute
+const syncNow = asyncHandler(async (req, res) => {
+  if (!socialSync.connected()) throw bad("Facebook and Instagram are not connected");
+  socialSync.run({ byHand: true }).catch((e) => console.error("social sync:", e.message));
+  res.status(202).json({ ok: true });
+});
+
+// GET /api/social/our-posts?platform=Instagram&after=: our posts on the platform, to pick the link from
+const ourPosts = asyncHandler(async (req, res) => {
+  const platform = str(req.query.platform);
+  if (!socialSync.connected()) throw bad("Facebook and Instagram are not connected");
+  if (!socialSync.PLATFORMS.includes(platform)) throw bad("Unknown platform");
+  try {
+    const r = await meta.posts(platform, await meta.accounts(), str(req.query.after) || null);
+    res.json({ after: r.after, items: r.items.map((p) => ({ link: p.link, at: p.at, caption: p.caption.slice(0, 200), picture: p.picture, likes: p.numbers.likes ?? null, comments: p.comments })) });
+  } catch (e) {
+    throw bad(e.kind === "limit" ? "Meta asked us to wait. Try again later" : `Could not read the posts from ${platform}`, 502);
+  }
 });
 
 /* ---------------- responses ---------------- */
@@ -290,6 +338,7 @@ const updateResponse = asyncHandler(async (req, res) => {
 const removeResponse = asyncHandler(async (req, res) => {
   if (!isSuper(req.user)) throw bad("Only a Super Admin can delete a response", 403);
   const r = await findOwn(SocialResponse, req, "Response");
+  if (r.externalId) await SocialPost.updateOne({ _id: r.post }, { $addToSet: { "sync.skip": r.externalId } });
   await r.deleteOne();
   res.json({ ok: true, id: req.params.id });
 });
@@ -346,6 +395,6 @@ const summary = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  options, waiting, listPosts, createPosts, updatePost, removePost,
+  options, syncStatus, syncNow, ourPosts, waiting, listPosts, createPosts, updatePost, removePost,
   listResponses, createResponse, updateResponse, removeResponse, summary,
 };

@@ -13,6 +13,10 @@ router.get("/options", ctrl.options);
 router.get("/summary", ctrl.summary);
 router.get("/waiting", ctrl.waiting);
 
+router.get("/sync", ctrl.syncStatus);
+router.post("/sync", ctrl.syncNow);
+router.get("/our-posts", ctrl.ourPosts);
+
 router.get("/posts", ctrl.listPosts);
 router.post("/posts", ctrl.createPosts);
 router.patch("/posts/:id", ctrl.updatePost);

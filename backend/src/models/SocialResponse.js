@@ -12,6 +12,7 @@ const socialResponseSchema = new mongoose.Schema(
     post: { type: mongoose.Schema.Types.ObjectId, ref: "SocialPost", required: true, index: true },
     postTitle: { type: String, default: "" },
     platform: { type: String, enum: PLATFORMS, required: true },
+    externalId: { type: String },                // the comment's id at Meta, when it came by itself
     channel: { type: String, enum: CHANNELS, required: true },
     from: { type: String, default: "", maxlength: 120 },
     city: { type: String, default: "", maxlength: 80 },
@@ -37,6 +38,8 @@ socialResponseSchema.pre("validate", function () {
   this.dueAt = c && c.replyIn && this.receivedAt ? new Date(this.receivedAt.getTime() + c.replyIn * 60000) : null;
 });
 
+// the same comment can never be added twice
+socialResponseSchema.index({ externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: "string" } } });
 socialResponseSchema.index({ status: 1, receivedAt: -1 });
 socialResponseSchema.index({ receivedAt: -1 });
 

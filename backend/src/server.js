@@ -2,6 +2,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const app = require("./app");
 const connectDB = require("./config/db");
+const socialSync = require("./services/socialSync");
 const { port, clientOrigin } = require("./config/env");
 
 const server = http.createServer(app);
@@ -20,6 +21,7 @@ io.on("connection", (socket) => {
 async function start() {
   try {
     await connectDB();
+    socialSync.start(); // likes and comments from Meta; off without META_ACCESS_TOKEN
   } catch (err) {
     console.error("✗ MongoDB connection failed:", err.message);
   }

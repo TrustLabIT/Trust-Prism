@@ -18,6 +18,8 @@ module.exports = {
     webhookKey: (process.env.CMD_HUB_WEBHOOK_KEY || "").trim(), // ...and the key we present there
     timeoutMs: (Number(process.env.CMD_HUB_TIMEOUT) || 10) * 1000,
   },
+  // Likes and comments of our Facebook Page and Instagram. See services/socialSync.js.
+  meta: { token: (process.env.META_ACCESS_TOKEN || "").trim() },
   // Register invoice: AIMS holds the invoices. See routes/registerInvoice.js.
   registerInvoice: {
     url: (process.env.AIMS_URL || "https://aims.mytrustlab.co.in").trim(),

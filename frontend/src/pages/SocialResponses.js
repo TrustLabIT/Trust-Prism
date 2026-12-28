@@ -54,7 +54,7 @@ export default function SocialResponses() {
       </div>
 
       {list.error ? <div className="empty"><b>Could not load</b>{list.error}</div>
-        : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <><b>No responses here</b>Add the comments, messages and calls you get from a post.</>}</div>
+        : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <><b>No responses here</b>Comments on Facebook and Instagram posts come in by themselves once they are connected. Add messages and calls here.</>}</div>
         : (
           <>
             <div className="so-scroll">
@@ -64,7 +64,7 @@ export default function SocialResponses() {
                   {list.items.map((r) => (
                     <tr key={r.id} onClick={() => setOpen(r)}>
                       <td className="pathcell" style={{ whiteSpace: "nowrap" }}>{fmtTime(r.receivedAt)}<br />{r.platform} · {r.channel}</td>
-                      <td>{r.from || "—"}<div className="pathcell">{r.city}</div></td>
+                      <td>{r.from || (r.auto ? `${r.platform} user` : "—")}<div className="pathcell">{r.city}</div></td>
                       <td style={{ maxWidth: 340 }}><button className="so-link" onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{r.text}</button><div className="pathcell">{r.postTitle}</div></td>
                       <td>{r.categoryName}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{r.firstReplyAt ? fmtWait(waitOf(r)) : r.dueAt ? "No reply" : "Not needed"} {r.late && <span className="chip r">Late</span>}</td>
@@ -181,7 +181,7 @@ function ResponseModal({ item: r, opts, perms, toast, onClose, onChanged }) {
     <Modal title={`${r.channel} on ${r.platform}`} onClose={onClose} foot={foot}>
       <div className="so-quote">{r.text}</div>
       <p className="pathcell">
-        {[r.from, r.city, `received ${fmtTime(r.receivedAt)}`].filter(Boolean).join(" · ")}<br />Post: {r.postTitle}
+        {[r.from || (r.auto && `Name not given by ${r.platform}`), r.city, `received ${fmtTime(r.receivedAt)}`].filter(Boolean).join(" · ")}<br />Post: {r.postTitle}
       </p>
       <p>
         <span className={"chip " + (STATUS_CHIP[r.status] || "")}>{r.status}</span> {r.late && <span className="chip r">Late</span>}

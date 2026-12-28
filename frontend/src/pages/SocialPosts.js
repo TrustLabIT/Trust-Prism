@@ -1,15 +1,26 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
 import { confirmDialog } from "../components/Dialogs";
 import AssetPreview from "../components/AssetPreview";
-import { Modal, Field, DateRange, ListFoot, PlatformIcon, Thumb, ThumbButton } from "../components/SocialParts";
+import { Modal, Field, DateRange, ListFoot, PlatformIcon, Thumb, ThumbButton, SyncBar, OurPosts, AUTO_PLATFORMS } from "../components/SocialParts";
 import { fmtDate } from "../utils/tm";
 import { num, inr, fmtTime, localToday, useSocialOptions, useDebounced, useList } from "../utils/social";
 
 const NUMBERS = [["reach", "People reached"], ["views", "Views"], ["likes", "Likes"], ["shares", "Shares"], ["saves", "Saves"], ["clicks", "Link clicks"]];
+
+// Why a post's likes and comments don't come in by themselves yet
+const AUTO_NOTE = {
+  nolink: "Add the post link to get likes and comments",
+  badlink: "This link can't be matched. Choose the post again",
+  notfound: "Not found on our account. Choose the post again",
+};
+const AutoNote = ({ post, canEdit, onFix }) => (post.auto === "on" ? <p className="sp-auto">Updates by itself</p>
+  : post.auto === "soon" ? <p className="sp-auto">Likes and comments will come soon</p>
+  : AUTO_NOTE[post.auto] ? <p className="sp-auto no">{canEdit ? <button className="sp-link" onClick={onFix}>{AUTO_NOTE[post.auto]}</button> : AUTO_NOTE[post.auto]}</p>
+  : null);
 
 export default function SocialPosts() {
   const { perms, toast } = useApp();
@@ -30,6 +41,13 @@ export default function SocialPosts() {
 
   const loadWaiting = useCallback(() => { api.get("/social/waiting").then(setWaiting).catch(() => {}); }, []);
   useEffect(() => { loadWaiting(); }, [loadWaiting]);
+  const [sync, setSync] = useState(null); // null until known, or when Facebook and Instagram are not connected
+  const loadSync = useCallback(() => { api.get("/social/sync").then((s) => setSync(s.connected ? s : null)).catch(() => {}); }, []);
+  useEffect(() => { loadSync(); }, [loadSync]);
+  const { reload } = list;
+  const latest = useRef(reload);
+  latest.current = reload;
+  const synced = useCallback(() => { loadSync(); latest.current(); }, [loadSync]);
   const refresh = () => { list.reload(); loadWaiting(); };
 
   const del = async (p) => {
@@ -54,6 +72,8 @@ export default function SocialPosts() {
         </div>
         {perms.canEditSocial && <button className="btn p" onClick={() => setAdding({})}>+ Add post</button>}
       </div>
+
+      {sync && <SyncBar sync={sync} canUpdate={perms.canEditSocial} toast={toast} onDone={synced} />}
 
       <div className="sp-search">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
@@ -101,6 +121,7 @@ export default function SocialPosts() {
                     <h3 title={p.title}>{p.title}</h3>
                     <p>{p.platform} · {fmtDate(p.date)}</p>
                     <p>{p.type} · <button className="sp-link" onClick={() => setViewing({ id: p.asset, name: p.title })}>Preview</button>{p.link && <> · <a href={p.link} target="_blank" rel="noopener noreferrer">Open post</a></>}</p>
+                    <AutoNote post={p} canEdit={perms.canEditSocial} onFix={() => setEditing(p)} />
                   </div>
                   <div className="sp-nums">
                     <div><b>{p.numbers ? num(p.numbers.reach) : "—"}</b><span>Reached</span></div>
@@ -120,9 +141,9 @@ export default function SocialPosts() {
           </>
         )}
 
-      {adding && <AddPost onPreview={setViewing} asset={adding.asset} platforms={platforms} toast={toast} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
+      {adding && <AddPost connected={!!sync} onPreview={setViewing} asset={adding.asset} platforms={platforms} toast={toast} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
       {editing && (
-        <EditPost post={editing} toast={toast} canEdit={perms.canEditSocial}
+        <EditPost connected={!!sync} post={editing} toast={toast} canEdit={perms.canEditSocial}
           onDelete={perms.canEditSocial ? () => del(editing) : null}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />
       )}
@@ -133,12 +154,13 @@ export default function SocialPosts() {
 
 const Step = ({ n, hint, children }) => <h3 className="ap-step"><i>{n}</i>{children}{hint && <span className="hint">{hint}</span>}</h3>;
 
-function AddPost({ onPreview, asset: preset, platforms, toast, onClose, onSaved }) {
+function AddPost({ connected, onPreview, asset: preset, platforms, toast, onClose, onSaved }) {
   const [asset, setAsset] = useState(preset || null);
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [found, setFound] = useState(null);
   const [date, setDate] = useState(localToday());
+  const [picking, setPicking] = useState(""); // the platform whose posts are shown
   const [on, setOn] = useState({}); // { platform: { link, spend } }
   const [busy, setBusy] = useState(false);
 
@@ -211,10 +233,15 @@ function AddPost({ onPreview, asset: preset, platforms, toast, onClose, onSaved 
           <div className="ap-rows">
             <div className="ap-row cap"><span>Platform</span><span>Post link (optional)</span><span>Ad spend ₹ (optional)</span></div>
             {chosen.map((p) => (
-              <div key={p} className="ap-row">
-                <span><PlatformIcon name={p} size={24} />{p}</span>
-                <input className="ap-in" type="text" aria-label={`${p} post link`} value={on[p].link} onChange={(e) => set(p, "link", e.target.value)} placeholder="https://…" />
-                <input className="ap-in" type="number" min="0" aria-label={`${p} ad spend`} value={on[p].spend} onChange={(e) => set(p, "spend", e.target.value)} placeholder="0" />
+              <div key={p}>
+                <div className="ap-row">
+                  <span><PlatformIcon name={p} size={24} />{p}</span>
+                  <input className="ap-in" type="text" aria-label={`${p} post link`} value={on[p].link} onChange={(e) => set(p, "link", e.target.value)} placeholder="https://…" />
+                  <input className="ap-in" type="number" min="0" aria-label={`${p} ad spend`} value={on[p].spend} onChange={(e) => set(p, "spend", e.target.value)} placeholder="0" />
+                </div>
+                {connected && AUTO_PLATFORMS.includes(p) && (picking === p
+                  ? <OurPosts platform={p} onClose={() => setPicking("")} onPick={(x) => { set(p, "link", x.link); setPicking(""); }} />
+                  : <button type="button" className="sp-link op-open" onClick={() => setPicking(p)}>{on[p].link ? "Choose another post" : `Choose from our ${p} posts`}</button>)}
               </div>
             ))}
           </div>
@@ -224,11 +251,13 @@ function AddPost({ onPreview, asset: preset, platforms, toast, onClose, onSaved 
   );
 }
 
-function EditPost({ post, canEdit, toast, onClose, onSaved, onDelete }) {
+function EditPost({ connected, post, canEdit, toast, onClose, onSaved, onDelete }) {
   const [date, setDate] = useState(post.date);
   const [link, setLink] = useState(post.link);
   const [spend, setSpend] = useState(post.spend || "");
   const [numbers, setNumbers] = useState(post.numbers || {});
+  const [picking, setPicking] = useState(false);
+  const canPick = connected && canEdit && AUTO_PLATFORMS.includes(post.platform);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -246,9 +275,12 @@ function EditPost({ post, canEdit, toast, onClose, onSaved, onDelete }) {
           <Field label="Date posted"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           <Field label="Ad spend (₹)"><input type="number" min="0" value={spend} onChange={(e) => setSpend(e.target.value)} /></Field>
         </div>
-        <Field label="Post link"><input type="text" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" /></Field>
+        <Field label="Post link"><input type="text" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" />
+          {canPick && !picking && <button type="button" className="sp-link op-open" onClick={() => setPicking(true)}>{link ? "Choose another post" : `Choose from our ${post.platform} posts`}</button>}
+        </Field>
+        {picking && <OurPosts platform={post.platform} onClose={() => setPicking(false)} onPick={(x) => { setLink(x.link); setPicking(false); }} />}
         <h3 className="so-h3">Numbers so far</h3>
-        <p className="pathcell" style={{ margin: "0 0 10px" }}>Copy the current totals from {post.platform}. Older numbers are kept below.</p>
+        <p className="pathcell" style={{ margin: "0 0 10px" }}>{post.auto === "on" ? `These come from ${post.platform} by themselves. Numbers it doesn't give can be typed in.` : `Copy the current totals from ${post.platform}. Older numbers are kept below.`}</p>
         <div className="so-three">
           {NUMBERS.map(([k, label]) => (
             <Field key={k} label={label}><input type="number" min="0" value={numbers[k] ?? ""} onChange={(e) => setNumbers({ ...numbers, [k]: e.target.value })} /></Field>
