@@ -2,6 +2,7 @@
 // Social Media. A post is matched by the link saved with it.
 const SocialPost = require("../models/SocialPost");
 const SocialResponse = require("../models/SocialResponse");
+const SocialAccount = require("../models/SocialAccount");
 const SyncState = require("../models/SyncState");
 const meta = require("./meta");
 const env = require("../config/env");
@@ -51,13 +52,19 @@ async function saveComments(post, list) {
     if (c.own || skip.has(c.id) || !c.text.trim()) continue;
     const answer = list.filter((x) => x.own && x.thread === c.thread && x.at >= c.at).sort((a, b) => a.at - b.at)[0];
     const reply = answer && { byName: AUTO, text: `Replied on ${post.platform}: ${answer.text.slice(0, 1900)}`, at: answer.at };
-    const seen = await SocialResponse.findOne({ externalId: c.id }).select("firstReplyAt status");
+    const above = c.thread !== c.id && list.find((x) => x.id === c.thread);
+    const more = {
+      likes: c.likes, url: /^https:\/\//.test(c.url) ? c.url : "",
+      replyTo: above ? `${above.own ? "TrustLab" : above.from || "Someone"}: ${above.text}`.slice(0, 300) : "",
+    };
+    const seen = await SocialResponse.findOne({ externalId: c.id }).select("firstReplyAt status likes url replyTo");
+    if (seen && Object.keys(more).some((k) => seen[k] !== more[k])) await SocialResponse.updateOne({ _id: seen._id }, { $set: more });
     if (!seen) {
       try {
         await SocialResponse.create({
           post: post._id, postTitle: post.title, platform: post.platform, owner: post.owner, org: post.org,
           externalId: c.id, channel: "Comment", from: c.from.slice(0, 120), text: c.text.slice(0, 2000),
-          category: guessCategory(c.text), receivedAt: c.at,
+          category: guessCategory(c.text), receivedAt: c.at, ...more,
           status: reply ? "Replied" : "Open", firstReplyAt: reply ? answer.at : null,
           log: [{ byName: AUTO, text: `Came from ${post.platform}` }, ...(reply ? [reply] : [])],
         });
@@ -118,6 +125,16 @@ async function syncPlatform(platform, acc, deep, now) {
   return failed;
 }
 
+// Followers and visits of the whole account, every 6 hours
+async function syncAccount(platform, acc, now) {
+  const last = await SocialAccount.findById(platform).lean();
+  if (last && now - last.at < 6 * HOUR) return 0;
+  try {
+    await SocialAccount.updateOne({ _id: platform }, { $set: { ...await meta.profile(platform, acc), at: now } }, { upsert: true });
+    return 0;
+  } catch (e) { if (e.kind === "key" || e.kind === "limit") throw e; console.error("social sync: account:", e.message); return 1; }
+}
+
 // Returns true when a run was made
 async function run({ byHand = false, now = new Date() } = {}) {
   if (!connected()) return false;
@@ -128,6 +145,7 @@ async function run({ byHand = false, now = new Date() } = {}) {
   try {
     const acc = await meta.accounts();
     let failed = 0;
+    for (const p of PLATFORMS) failed += await syncAccount(p, acc, now);
     for (const p of PLATFORMS) failed += await syncPlatform(p, acc, deep, now);
     set = { finishedAt: new Date(), error: failed ? "other" : "", nextAt: new Date(+now + EVERY), ...(deep ? { deepAt: now } : {}) };
   } catch (e) {

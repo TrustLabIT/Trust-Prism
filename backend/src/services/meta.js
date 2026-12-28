@@ -69,20 +69,21 @@ async function insights(platform, id, acc) {
 }
 
 // Every comment and reply on a post, each with the id of its thread:
-// [{ id, thread, text, from, at, own }]
+// [{ id, thread, text, from, at, own, likes, url }]. Facebook leaves out who wrote it;
+// Instagram has no address for a single comment.
 async function comments(platform, id, acc) {
   const ig = platform === "Instagram";
-  const fields = ig ? "id,text,username,timestamp,replies.limit(50){id,text,username,timestamp}" : "id,message,created_time,from{id,name},parent{id}";
+  const fields = ig ? "id,text,username,timestamp,like_count,replies.limit(50){id,text,username,timestamp,like_count}" : "id,message,created_time,from{id,name},parent{id},like_count,permalink_url";
   const out = []; let after = null;
   for (let page = 0; page < 20; page += 1) {
     const r = await get(`${id}/comments`, { fields, limit: "50", ...(ig ? {} : { filter: "stream" }), ...(after ? { after } : {}) }, ig ? meta.token : acc.page.key);
     for (const c of r.data || []) {
       if (ig) {
         for (const x of [c, ...((c.replies && c.replies.data) || [])]) {
-          out.push({ id: x.id, thread: c.id, text: x.text || "", from: x.username ? `@${x.username}` : "", at: new Date(x.timestamp), own: !!x.username && x.username === acc.ig.username });
+          out.push({ id: x.id, thread: c.id, text: x.text || "", from: x.username ? `@${x.username}` : "", at: new Date(x.timestamp), own: !!x.username && x.username === acc.ig.username, likes: x.like_count || 0, url: "" });
         }
       } else {
-        out.push({ id: c.id, thread: (c.parent && c.parent.id) || c.id, text: c.message || "", from: (c.from && c.from.name) || "", at: new Date(c.created_time), own: !!c.from && c.from.id === acc.page.id });
+        out.push({ id: c.id, thread: (c.parent && c.parent.id) || c.id, text: c.message || "", from: (c.from && c.from.name) || "", at: new Date(c.created_time), own: !!c.from && c.from.id === acc.page.id, likes: c.like_count || 0, url: c.permalink_url || "" });
       }
     }
     after = r.paging && r.paging.next && r.paging.cursors && r.paging.cursors.after;
@@ -91,4 +92,42 @@ async function comments(platform, id, acc) {
   return out;
 }
 
-module.exports = { accounts, posts, insights, comments };
+// Figures of the whole account: { followers, visits, india, women }. A figure
+// Meta doesn't give is left out, so its last value stays.
+async function profile(platform, acc) {
+  const until = Math.floor(Date.now() / 1000);
+  const days = { period: "day", since: String(until - 28 * 86400), until: String(until) };
+  const maybe = (p) => p.catch((e) => { if (e.kind !== "other") throw e; return {}; });
+  const out = {};
+  if (platform === "Facebook") {
+    const [page, seen] = await Promise.all([
+      get(acc.page.id, { fields: "followers_count" }, acc.page.key),
+      maybe(get(`${acc.page.id}/insights`, { ...days, metric: "page_views_total" }, acc.page.key)),
+    ]);
+    if (Number.isFinite(page.followers_count)) out.followers = page.followers_count;
+    const values = seen.data && seen.data[0] && seen.data[0].values;
+    if (values) out.visits = values.reduce((n, v) => n + (Number(v.value) || 0), 0);
+    return out;
+  }
+  if (!acc.ig) return out;
+  const who = (breakdown) => maybe(get(`${acc.ig.id}/insights`, { metric: "follower_demographics", period: "lifetime", metric_type: "total_value", breakdown }, meta.token));
+  const [ig, seen, country, gender] = await Promise.all([
+    get(acc.ig.id, { fields: "followers_count" }, meta.token),
+    maybe(get(`${acc.ig.id}/insights`, { ...days, metric: "profile_views", metric_type: "total_value" }, meta.token)),
+    who("country"), who("gender"),
+  ]);
+  const sums = (r) => {
+    const b = r.data && r.data[0] && r.data[0].total_value && r.data[0].total_value.breakdowns;
+    return Object.fromEntries(((b && b[0] && b[0].results) || []).map((x) => [x.dimension_values[0], x.value]));
+  };
+  if (Number.isFinite(ig.followers_count)) out.followers = ig.followers_count;
+  const v = seen.data && seen.data[0] && seen.data[0].total_value;
+  if (v && Number.isFinite(v.value)) out.visits = v.value;
+  const c = sums(country); const all = Object.values(c).reduce((a, b) => a + b, 0);
+  if (all) out.india = Math.round(((c.IN || 0) / all) * 1000) / 10;
+  const g = sums(gender); const known = (g.F || 0) + (g.M || 0);
+  if (known) out.women = Math.round(((g.F || 0) / known) * 1000) / 10;
+  return out;
+}
+
+module.exports = { accounts, profile, posts, insights, comments };

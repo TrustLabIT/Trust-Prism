@@ -14,6 +14,7 @@ const feed = require("../services/socialFeed");
 const matcher = require("../services/socialMatch");
 const FeedPost = require("../models/FeedPost");
 const SocialMatch = require("../models/SocialMatch");
+const SocialAccount = require("../models/SocialAccount");
 const socialSync = require("../services/socialSync");
 const SyncState = require("../models/SyncState");
 const { postKey } = require("../utils/postLink");
@@ -109,14 +110,16 @@ function postCard(p, t = {}) {
     responses: t.responses || 0, open: t.open || 0, bookings: t.bookings || 0, revenue: t.revenue || 0,
   };
 }
+const REPLIED = /^Replied(?: on [^:]+)?: /; // how a reply is written in the log
 function responseCard(r) {
   const c = S.category(r.category);
+  const reply = r.log.find((l) => REPLIED.test(l.text));
   return {
     id: String(r._id), post: String(r.post), postTitle: r.postTitle, platform: r.platform, channel: r.channel,
     from: r.from, city: r.city, text: r.text, category: r.category, categoryName: c ? c.name : r.category,
     team: c ? c.team : "", sentiment: r.sentiment, receivedAt: r.receivedAt, dueAt: r.dueAt,
     firstReplyAt: r.firstReplyAt, late: isLate(r), status: r.status, bookingNo: r.bookingNo, bookingAmount: r.bookingAmount,
-    auto: !!r.externalId, log: r.log.map((l) => ({ at: l.at, by: l.byName, text: l.text })),
+    auto: !!r.externalId, url: r.url, likes: r.likes, replyTo: r.replyTo, reply: reply ? reply.text.replace(REPLIED, "") : "", log: r.log.map((l) => ({ at: l.at, by: l.byName, text: l.text })),
   };
 }
 
@@ -326,6 +329,25 @@ const matchSave = asyncHandler(async (req, res) => {
 
 /* ---------------- responses ---------------- */
 
+// The posts that responses came from, as people see them: { id: { title, caption, picture, ... } }
+async function postsOf(ids, user) {
+  const posts = await SocialPost.find({ _id: { $in: [...new Set(ids)] }, ...accessFilter(user) }).lean();
+  const [assets, copies] = await Promise.all([
+    Asset.find({ _id: { $in: posts.map((p) => p.asset) } }).select(PICTURE_FIELDS).lean(),
+    FeedPost.find({ externalId: { $in: posts.map((p) => p.sync && p.sync.externalId).filter(Boolean) } }).select("platform externalId caption picture at").lean(),
+  ]);
+  return Object.fromEntries(await Promise.all(posts.map(async (p) => {
+    const sync = p.sync || {};
+    const copy = copies.find((c) => c.platform === p.platform && c.externalId === sync.externalId) || {};
+    const last = (p.readings || [])[(p.readings || []).length - 1] || {};
+    const { preview } = await pictureOf(assets.find((a) => String(a._id) === String(p.asset)));
+    return [String(p._id), {
+      title: p.title, type: p.type, platform: p.platform, date: p.date, link: p.link, caption: copy.caption || "",
+      picture: preview || copy.picture || "", likes: last.likes ?? null, reach: last.reach ?? null, comments: sync.externalId ? sync.comments : null,
+    }];
+  })));
+}
+
 const listResponses = asyncHandler(async (req, res) => {
   const q = req.query;
   const base = { ...accessFilter(req.user), ...receivedRange(q), ...platformOf(q) };
@@ -337,7 +359,9 @@ const listResponses = asyncHandler(async (req, res) => {
   else if (q.status && q.status !== "any") and.push({ status: str(q.status) });
   const filter = and.length ? { ...base, $and: and } : base;
   const r = await paginate(SocialResponse, filter, { ...parsePage(q), sort: { receivedAt: -1, _id: -1 }, map: responseCard });
-  res.json(r);
+  const posts = await postsOf([...r.items.map((x) => x.post), ...(base.post ? [base.post] : [])], req.user);
+  r.items.forEach((x) => { x.on = posts[x.post] || null; });
+  res.json({ ...r, post: posts[base.post] || null });
 });
 
 const createResponse = asyncHandler(async (req, res) => {
@@ -415,12 +439,14 @@ const summary = asyncHandler(async (req, res) => {
   const q = req.query;
   const who = accessFilter(req.user);
   const inRange = { ...who, ...receivedRange(q), ...platformOf(q) };
-  const [posts, responses, totals] = await Promise.all([
-    SocialPost.find({ ...who, ...postRange(q), ...platformOf(q) }).select("platform spend readings").lean(),
+  const [posts, responses, totals, accounts] = await Promise.all([
+    SocialPost.find({ ...who, ...postRange(q), ...platformOf(q) }).select("platform spend readings date sync.comments").lean(),
     SocialResponse.find({ ...inRange, status: { $ne: "Spam" } })
-      .select("platform category sentiment status dueAt firstReplyAt receivedAt bookingAmount").lean(),
+      .select("post platform category sentiment status dueAt firstReplyAt receivedAt bookingAmount").lean(),
     // aggregate() does not cast, and accessFilter gives the owner as text
     totalsByPost(who.owner ? { ...inRange, owner: new mongoose.Types.ObjectId(String(who.owner)) } : inRange),
+    // the whole account is not shown to agencies
+    req.user.type === "External" ? [] : SocialAccount.find(platformOf(q).platform ? { _id: platformOf(q).platform } : {}).lean(),
   ]);
 
   const now = new Date();
@@ -432,15 +458,30 @@ const summary = asyncHandler(async (req, res) => {
   const mid = Math.floor(waits.length / 2);
   const median = !waits.length ? null : waits.length % 2 ? waits[mid] : (waits[mid - 1] + waits[mid]) / 2;
 
-  const ids = Object.keys(totals)
-    .sort((a, b) => totals[b].bookings - totals[a].bookings || totals[b].responses - totals[a].responses).slice(0, 5);
+  const isLead = (r) => S.LEADS.includes(r.category) && (!!r.firstReplyAt || r.status === "Booked");
+  const leadsOf = {};
+  responses.filter(isLead).forEach((r) => { leadsOf[r.post] = (leadsOf[r.post] || 0) + 1; });
+  // best first: bookings, then responses, then people reached
+  const reachOf = Object.fromEntries(posts.map((p) => [String(p._id), lastOf(p).reach || 0]));
+  const rank = (id) => [(totals[id] || {}).bookings || 0, (totals[id] || {}).responses || 0, reachOf[id] || 0];
+  const ids = [...new Set([...Object.keys(totals), ...Object.keys(reachOf)])]
+    .map((id) => [id, rank(id)]).filter(([, r]) => r.some(Boolean))
+    .sort(([, a], [, b]) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2]).slice(0, 5).map(([id]) => id);
   const topDocs = await SocialPost.find({ _id: { $in: ids } });
   const byId = Object.fromEntries(topDocs.map((p) => [String(p._id), p]));
 
   res.json({
     posts: posts.length,
     noNumbers: posts.filter((p) => !(p.readings || []).length).length,
-    reach: sum("reach"), likes: sum("likes"),
+    reach: sum("reach"), views: sum("views"), likes: sum("likes"),
+    engagements: ["likes", "shares", "saves", "clicks"].reduce((n, k) => n + sum(k), 0) + posts.reduce((n, p) => n + ((p.sync && p.sync.comments) || 0), 0),
+    needReply: count((r) => !!r.dueAt),
+    answered: count((r) => !!r.dueAt && !!r.firstReplyAt),
+    inTime: count((r) => !!r.dueAt && !!r.firstReplyAt && r.firstReplyAt <= r.dueAt),
+    enquiries: count((r) => S.ENQUIRIES.includes(r.category)),
+    leads: count(isLead),
+    openLeads: count((r) => r.status === "Open" && S.LEADS.includes(r.category)),
+    accounts: accounts.map((a) => ({ platform: a._id, followers: a.followers, visits: a.visits, india: a.india, women: a.women, at: a.at })),
     spend: posts.reduce((n, p) => n + (p.spend || 0), 0),
     responses: responses.length,
     open: count((r) => r.status === "Open"),
@@ -456,7 +497,7 @@ const summary = asyncHandler(async (req, res) => {
       name, posts: posts.filter((p) => p.platform === name).length, count: count((r) => r.platform === name),
     })).filter((p) => p.posts || p.count),
     bySentiment: S.SENTIMENTS.map((name) => ({ name, count: count((r) => r.sentiment === name) })),
-    top: ids.filter((id) => byId[id]).map((id) => postCard(byId[id], totals[id])),
+    top: ids.filter((id) => byId[id]).map((id) => ({ ...postCard(byId[id], totals[id]), leads: leadsOf[id] || 0 })),
   });
 });
 

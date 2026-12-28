@@ -15,6 +15,7 @@ const SocialPost = require("../src/models/SocialPost");
 const SocialResponse = require("../src/models/SocialResponse");
 const SyncState = require("../src/models/SyncState");
 const Asset = require("../src/models/Asset");
+const SocialAccount = require("../src/models/SocialAccount");
 const FeedPost = require("../src/models/FeedPost");
 const SocialMatch = require("../src/models/SocialMatch");
 const s3 = require("../src/services/s3");
@@ -41,6 +42,16 @@ function pretendMeta(url, opts) {
   if (path === "me/accounts") return reply({ data: [{ id: "PG", access_token: "page-key", instagram_business_account: { id: "IG", username: "trustlab_official" } }] });
   if (path === "IG/media") { const i = Number(u.searchParams.get("after") || 0); return reply({ data: M.ig[i] || [], paging: M.ig[i + 1] ? { next: "x", cursors: { after: String(i + 1) } } : {} }); }
   if (path === "PG/posts") return reply({ data: M.fb });
+  if (path === "IG") return reply({ id: "IG", followers_count: 5561 });
+  if (path === "PG") return reply({ id: "PG", followers_count: 338 });
+  if (path === "PG/insights") return reply({ data: [{ name: "page_views_total", values: [{ value: 20 }, { value: 9 }] }] });
+  if (path === "IG/insights") {
+    const by = u.searchParams.get("breakdown");
+    if (!by) return reply({ data: [{ name: "profile_views", total_value: { value: 268 } }] });
+    if (M.noPeople) return reply({ error: { code: 10 } }, 400);
+    const r = by === "country" ? { IN: 59, BR: 41 } : { F: 10, M: 30, U: 60 };
+    return reply({ data: [{ total_value: { breakdowns: [{ results: Object.entries(r).map(([k, value]) => ({ dimension_values: [k], value })) }] } }] });
+  }
   if (path.endsWith("/insights")) return reply({ data: Object.entries(M.insights[path.split("/")[0]] || {}).map(([name, value]) => ({ name, period: "lifetime", values: [{ value }] })) });
   if (path.endsWith("/comments")) return reply({ data: M.comments[path.split("/")[0]] || [] });
   return reply({ error: { code: 100 } }, 400);
@@ -66,7 +77,7 @@ after(async () => { global.fetch = realFetch; server.close(); await mongoose.dis
 beforeEach(async () => {
   M = { ig: [[media("m1", "AAA")]], fb: [], insights: { m1: { reach: 188, views: 246, saved: 2, shares: 1 } }, comments: {}, pics: {} };
   calls = [];
-  await Promise.all([SocialPost, SocialResponse, SyncState, Asset, FeedPost, SocialMatch].map((X) => X.deleteMany({})));
+  await Promise.all([SocialPost, SocialResponse, SyncState, SocialAccount, Asset, FeedPost, SocialMatch].map((X) => X.deleteMany({})));
 });
 
 test("different ways of writing a link name the same post", () => {
@@ -124,6 +135,23 @@ test("comments come in once, and a reply given on Instagram is noticed", async (
   assert.ok(!calls.includes("m1/comments") && !calls.includes("m1/insights"));
 });
 
+test("a response shows its post, and an older one gets the new details", async () => {
+  const p = await mkPost();
+  await SocialResponse.create({ post: p._id, postTitle: p.title, platform: "Instagram", externalId: "c1", channel: "Comment", from: "@ravi", text: "Price?", category: "price", receivedAt: T0, owner: admin._id });
+  await FeedPost.create({ platform: "Instagram", externalId: "m1", at: T0, caption: "Checkup at 249", picture: "https://cdn.example.test/a.jpg" });
+  M.ig[0][0].comments_count = 2;
+  M.comments.m1 = [{ id: "c1", text: "Price?", username: "ravi", timestamp: "2026-12-21T06:00:00+0000", like_count: 3,
+    replies: { data: [{ id: "c4", text: "Same question", username: "sita", timestamp: "2026-12-21T06:20:00+0000" }] } }];
+  await sync.run({ now: T0 });
+  const r = (await call(admin, "GET", `/api/social/responses?post=${p.id}`)).json;
+  const one = (from) => r.items.find((x) => x.from === from);
+  assert.deepEqual([r.total, one("@ravi").likes, one("@ravi").replyTo, one("@sita").replyTo], [2, 3, "", "@ravi: Price?"]);
+  assert.deepEqual(one("@sita").on, r.post);
+  assert.deepEqual([r.post.title, r.post.caption, r.post.picture, r.post.likes, r.post.comments, r.post.link], ["Checkup", "Checkup at 249", "https://cdn.example.test/a.jpg", 11, 2, p.link]);
+  // still there when the filters leave nothing
+  assert.equal((await call(admin, "GET", `/api/social/responses?post=${p.id}&status=Booked`)).json.post.title, "Checkup");
+});
+
 test("a comment deleted here does not come back", async () => {
   await mkPost();
   M.ig[0][0].comments_count = 1;
@@ -141,13 +169,15 @@ test("Facebook: likes, reach and comments without a name", async () => {
   M.fb = [{ id: "PG_222", permalink_url: "https://www.facebook.com/100/posts/222", created_time: "2026-12-20T06:00:00+0000", reactions: { summary: { total_count: 4 } }, comments: { summary: { total_count: 2 } } }];
   M.insights.PG_222 = { post_media_view: 11, post_total_media_view_unique: 6, post_clicks: 1 };
   M.comments.PG_222 = [
-    { id: "f1", message: "Book a slot", created_time: "2026-12-21T06:00:00+0000" },
+    { id: "f1", message: "Book a slot", created_time: "2026-12-21T06:00:00+0000", like_count: 2, permalink_url: "https://www.facebook.com/100/posts/222?comment_id=1" },
     { id: "f2", message: "Done", created_time: "2026-12-21T06:05:00+0000", from: { id: "PG", name: "TrustLab" }, parent: { id: "f1" } }];
   await sync.run({ now: T0 });
   const n = (await SocialPost.findById(p.id)).readings[0];
   assert.deepEqual([n.likes, n.views, n.reach, n.clicks], [4, 11, 6, 1]);
   const all = await SocialResponse.find();
   assert.deepEqual(all.map((x) => [x.from, x.status, x.category]), [["", "Replied", "booking"]]);
+  const x = (await call(admin, "GET", "/api/social/responses")).json.items[0];
+  assert.deepEqual([x.likes, x.url, x.reply], [2, "https://www.facebook.com/100/posts/222?comment_id=1", "Done"]);
 });
 
 test("older posts are found once, then read daily; an unknown link is reported", async () => {
@@ -273,4 +303,23 @@ test("matching: suggests, saves only what was ticked, and never twice", async ()
     assert.equal((await call(admin, "GET", "/api/social/match")).json.items.length, 0);
     await until(async () => (await SocialPost.findOne({ platform: "Instagram" })).readings.length === 1); // its likes follow at once
   } finally { s3.presignDownload = realSign; }
+});
+
+test("the overview shows followers, visits and who they are, but not to an agency", async () => {
+  await mkPost();
+  await sync.run({ now: T0 });
+  const get = async (who, qs = "") => (await call(who, "GET", "/api/social/summary" + qs)).json;
+  const pick = (d) => d.accounts.map(({ platform, followers, visits, india, women }) => [platform, followers, visits, india, women]).sort();
+  const all = await get(admin);
+  assert.deepEqual(pick(all), [["Facebook", 338, 29, null, null], ["Instagram", 5561, 268, 59, 25]]);
+  assert.deepEqual([all.reach, all.views, all.engagements], [188, 246, 14]);
+  assert.equal(all.top.length, 1); // a post without responses still counts
+  assert.deepEqual(pick(await get(admin, "?platform=Facebook")).map((x) => x[0]), ["Facebook"]);
+  const agency = await User.create({ name: "agency", email: "ag@example.test", password: "secret-1", role: "Agency Contributor", type: "External", org: "A" });
+  assert.deepEqual((await get(agency)).accounts, []);
+  // a figure Meta stops giving keeps its last value, and the rest still comes
+  M.noPeople = true;
+  await sync.run({ now: later(7 * 60) });
+  assert.equal((await SocialAccount.findById("Instagram")).india, 59);
+  assert.equal((await SyncState.findById("meta")).error, "");
 });

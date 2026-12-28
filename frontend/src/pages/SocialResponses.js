@@ -3,22 +3,86 @@ import { useSearchParams } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
 import { confirmDialog } from "../components/Dialogs";
-import { Modal, Field, DateRange, PlatformSelect, SearchBox, ListFoot } from "../components/SocialParts";
+import { Modal, Field, DateRange, PlatformSelect, SearchBox, ListFoot, PlatformIcon, PostPicture, fmtDay } from "../components/SocialParts";
 import { fmtDate } from "../utils/tm";
-import { inr, fmtTime, fmtWait, localNow, STATUS_CHIP, useSocialOptions, useDebounced, useList } from "../utils/social";
+import { inr, num, fmtTime, fmtFull, fmtWait, localNow, STATUS_CHIP, useSocialOptions, useDebounced, useList } from "../utils/social";
 
 const waitOf = (r) => (r.firstReplyAt ? Math.max(0, new Date(r.firstReplyAt) - new Date(r.receivedAt)) / 60000 : null);
+
+const CHIP_TEXT = { Open: "No reply yet" };
+const count = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
+const LINK = { target: "_blank", rel: "noopener noreferrer" };
+
+// Who wrote it. Instagram gives the name, Facebook does not.
+function Who({ r }) {
+  if (!r.from) return <b>{r.auto ? `${r.platform} user` : "Name not noted"}</b>;
+  const ig = r.auto && r.platform === "Instagram" && /^@[\w.]+$/.test(r.from);
+  return ig ? <a className="sr-who" href={`https://www.instagram.com/${r.from.slice(1)}/`} {...LINK}>{r.from}</a> : <b>{r.from}</b>;
+}
+
+// The post as it looks on Instagram or Facebook
+function PostBox({ r, on, children }) {
+  const p = on || { title: r.postTitle, platform: r.platform, link: "", picture: "" };
+  const facts = [p.likes != null && count(p.likes, "like"), p.comments != null && count(p.comments, "comment"), p.reach > 0 && `${num(p.reach)} reached`].filter(Boolean);
+  return (
+    <div className="sr-post">
+      <span className="sr-pic"><PostPicture key={p.picture} post={p} platform={p.platform} /></span>
+      <div>
+        <b className="sr-title">{p.title}</b>
+        {p.caption && p.caption !== p.title && <p className="sr-cap">{p.caption}</p>}
+        <small>{[p.platform, p.type, p.date && `posted ${fmtDay(p.date)}`].filter(Boolean).join(" · ")}</small>
+        {facts.length > 0 && <small>{facts.join(" · ")}</small>}
+        <div className="sr-links">{p.link && <a href={p.link} {...LINK}>Open post</a>}{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Answer({ r }) {
+  if (r.reply) return <div className="sr-reply"><small>TrustLab replied {fmtFull(r.firstReplyAt)} · after {fmtWait(waitOf(r))}</small>{r.reply}</div>;
+  if (r.firstReplyAt) return <p className="pathcell">Replied {fmtFull(r.firstReplyAt)}</p>;
+  return null;
+}
+
+const Chips = ({ r }) => (
+  <span className="sr-chips">
+    <span className={"chip " + (r.status === "Open" && !r.dueAt ? "" : STATUS_CHIP[r.status] || "")}>{r.status === "Open" && !r.dueAt ? "No reply needed" : CHIP_TEXT[r.status] || r.status}</span>
+    {r.late && <span className="chip r">Late</span>}
+  </span>
+);
+
+function ResponseCard({ r, alone, onOpen, onPost }) {
+  return (
+    <article className={"sr-card" + (alone ? " alone" : "")}>
+      <div className="sr-said">
+        <div className="sr-top">
+          <PlatformIcon name={r.platform} size={34} />
+          <div><Who r={r} /><small>{[r.channel, r.city, fmtFull(r.receivedAt)].filter(Boolean).join(" · ")}</small></div>
+          <Chips r={r} />
+        </div>
+        {r.replyTo && <p className="sr-to">In answer to {r.replyTo}</p>}
+        <p className="sr-text">{r.text}</p>
+        <Answer r={r} />
+        <div className="sr-foot">
+          <small>{[r.categoryName, r.sentiment !== "Neutral" && r.sentiment, r.likes > 0 && `${count(r.likes, "like")} on this comment`, r.bookingNo && `Booking ${r.bookingNo}`].filter(Boolean).join(" · ")}</small>
+          <button className="btn sm" onClick={onOpen}>Full details</button>
+        </div>
+      </div>
+      {!alone && <PostBox r={r} on={r.on}><button onClick={onPost}>All comments on this post</button></PostBox>}
+    </article>
+  );
+}
 
 export default function SocialResponses() {
   const { perms, toast, fetchCounts } = useApp();
   const opts = useSocialOptions();
   const [sp, setSp] = useSearchParams();
   const post = sp.get("post") || "";
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [platform, setPlatform] = useState("any");
+  const [from, setFrom] = useState(sp.get("from") || "");
+  const [to, setTo] = useState(sp.get("to") || "");
+  const [platform, setPlatform] = useState(sp.get("platform") || "any");
   const [status, setStatus] = useState(sp.get("status") || "any");
-  const [category, setCategory] = useState("any");
+  const [category, setCategory] = useState(sp.get("category") || "any");
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const list = useList("/social/responses", { from, to, platform, status, category, q: dq, post });
@@ -27,12 +91,18 @@ export default function SocialResponses() {
 
   const refresh = () => { list.reload(); fetchCounts(); };
 
+  const onePost = (id) => {
+    setFrom(""); setTo(""); setPlatform("any"); setStatus("any"); setCategory("any"); setQ("");
+    setSp({ post: id });
+    document.documentElement.scrollTop = 0;
+  };
+
   return (
     <>
       <div className="so-head">
         <div>
           <h2 className="h1">Responses</h2>
-          <p className="sub">Every comment, message and call our posts bring in. Reply, then record the booking if there is one.</p>
+          <p className="sub">Who said what, and on which post. Replies are given on Instagram or Facebook, not from here.</p>
         </div>
         {perms.canEditSocial && <button className="btn p" onClick={() => setAdding(true)}>+ Add response</button>}
       </div>
@@ -40,7 +110,7 @@ export default function SocialResponses() {
       <div className="fbar">
         <select className="fbtn" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="any">All statuses</option>
-          {opts.statuses.map((s) => <option key={s}>{s}</option>)}
+          {opts.statuses.map((s) => <option key={s} value={s}>{CHIP_TEXT[s] || s}</option>)}
           <option value="Late">Late reply</option>
         </select>
         <select className="fbtn" aria-label="About" value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -53,33 +123,21 @@ export default function SocialResponses() {
         <SearchBox value={q} onChange={setQ} placeholder="Search responses…" />
       </div>
 
+      {post && list.post && <div className="sr-one"><PostBox on={list.post} /></div>}
+
       {list.error ? <div className="empty"><b>Could not load</b>{list.error}</div>
         : !list.items.length ? <div className="empty">{list.loading ? "Loading…" : <><b>No responses here</b>Comments on Facebook and Instagram posts come in by themselves once they are connected. Add messages and calls here.</>}</div>
         : (
           <>
-            <div className="so-scroll">
-              <table className="lst">
-                <thead><tr><th>Received</th><th>From</th><th>Message</th><th>About</th><th>First reply</th><th>Status</th></tr></thead>
-                <tbody>
-                  {list.items.map((r) => (
-                    <tr key={r.id} onClick={() => setOpen(r)}>
-                      <td className="pathcell" style={{ whiteSpace: "nowrap" }}>{fmtTime(r.receivedAt)}<br />{r.platform} · {r.channel}</td>
-                      <td>{r.from || (r.auto ? `${r.platform} user` : "—")}<div className="pathcell">{r.city}</div></td>
-                      <td style={{ maxWidth: 340 }}><button className="so-link" onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{r.text}</button><div className="pathcell">{r.postTitle}</div></td>
-                      <td>{r.categoryName}</td>
-                      <td style={{ whiteSpace: "nowrap" }}>{r.firstReplyAt ? fmtWait(waitOf(r)) : r.dueAt ? "No reply" : "Not needed"} {r.late && <span className="chip r">Late</span>}</td>
-                      <td><span className={"chip " + (STATUS_CHIP[r.status] || "")}>{r.status}</span>{r.bookingNo && <div className="pathcell">{r.bookingNo}</div>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="sr-list">
+              {list.items.map((r) => <ResponseCard key={r.id} r={r} alone={!!post} onOpen={() => setOpen(r)} onPost={() => onePost(r.post)} />)}
             </div>
             <ListFoot list={list} />
           </>
         )}
 
       {adding && <AddResponse opts={opts} presetPost={post} toast={toast} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh(); }} />}
-      {open && <ResponseModal key={open.id} item={open} opts={opts} perms={perms} toast={toast} onClose={() => setOpen(null)} onChanged={(r) => { setOpen(r); refresh(); }} />}
+      {open && <ResponseModal key={open.id} item={open} opts={opts} perms={perms} toast={toast} onClose={() => setOpen(null)} onChanged={(r) => { setOpen(r && { ...open, ...r }); refresh(); }} />}
     </>
   );
 }
@@ -147,6 +205,7 @@ function ResponseModal({ item: r, opts, perms, toast, onClose, onChanged }) {
   const [busy, setBusy] = useState(false);
   const active = !["Closed", "Spam"].includes(r.status);
   const edit = perms.canEditSocial;
+  const there = r.url || (r.on && r.on.link);
 
   const act = async (body, msg) => {
     setBusy(true);
@@ -179,15 +238,21 @@ function ResponseModal({ item: r, opts, perms, toast, onClose, onChanged }) {
 
   return (
     <Modal title={`${r.channel} on ${r.platform}`} onClose={onClose} foot={foot}>
+      <div className="sr-top">
+        <PlatformIcon name={r.platform} size={34} />
+        <div><Who r={r} /><small>{[r.city, fmtFull(r.receivedAt), r.likes > 0 && count(r.likes, "like")].filter(Boolean).join(" · ")}</small></div>
+        <Chips r={r} />
+      </div>
+      {!r.from && r.auto && <p className="pathcell">{r.platform} does not tell us the name. Open the comment to see who wrote it.</p>}
+      {r.replyTo && <p className="sr-to">In answer to {r.replyTo}</p>}
       <div className="so-quote">{r.text}</div>
+      <Answer r={r} />
       <p className="pathcell">
-        {[r.from || (r.auto && `Name not given by ${r.platform}`), r.city, `received ${fmtTime(r.receivedAt)}`].filter(Boolean).join(" · ")}<br />Post: {r.postTitle}
+        {[!r.firstReplyAt && r.dueAt && r.status === "Open" && `Reply by ${fmtFull(r.dueAt)}`, r.team && `Handled by: ${r.team}`].filter(Boolean).join(" · ")}
       </p>
-      <p>
-        <span className={"chip " + (STATUS_CHIP[r.status] || "")}>{r.status}</span> {r.late && <span className="chip r">Late</span>}
-        {!r.firstReplyAt && r.dueAt && r.status === "Open" && <span className="pathcell"> Reply by {fmtTime(r.dueAt)}</span>}
-        {r.team && <span className="pathcell"> · Handled by: {r.team}</span>}
-      </p>
+      {r.auto && there && <p><a className="btn p" style={{ textDecoration: "none" }} href={there} {...LINK}>{r.url ? "Open comment" : "Open post"} on {r.platform}</a></p>}
+      <h3 className="so-h3">On this post</h3>
+      <div className="sr-one"><PostBox r={r} on={r.on} /></div>
 
       {edit && (
         <div className="two">
@@ -198,15 +263,15 @@ function ResponseModal({ item: r, opts, perms, toast, onClose, onChanged }) {
 
       {edit && active && (
         <>
-          <div className="so-card">
-            <h3>Record your reply</h3>
-            <p className="pathcell" style={{ marginTop: 0 }}>Reply on {r.platform} first, then note it here. This does not send a message.</p>
+          <details className="so-card" open={!r.auto}>
+            <summary>{r.auto ? "Already replied? Note it here" : "Note the reply you gave"}</summary>
+            <p className="pathcell">{r.auto ? `Replies on ${r.platform} are normally noticed by themselves. Use this only if yours is missing. ` : ""}This does not send a message.</p>
             <Field label="Reply given"><textarea aria-label="Reply given" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} /></Field>
             <div className="so-inline">
               <Field label="Replied at"><input type="datetime-local" value={repliedAt} onChange={(e) => setRepliedAt(e.target.value)} /></Field>
               <button className="btn p" disabled={busy} onClick={reply}>Save reply</button>
             </div>
-          </div>
+          </details>
           <div className="so-card">
             <h3>Did they book?</h3>
             <div className="so-inline">

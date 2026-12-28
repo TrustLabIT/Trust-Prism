@@ -156,7 +156,11 @@ test("the summary adds up, without spam", async () => {
   const { posts, reach, spend, responses, open, openComplaints, late, medianReply, bookings, revenue } = json;
   assert.deepEqual({ posts, reach, spend, responses, open, openComplaints, late, medianReply, bookings, revenue },
     { posts: 1, reach: 1000, spend: 100, responses: 2, open: 1, openComplaints: 1, late: 2, medianReply: 20, bookings: 1, revenue: 249 });
+  const { engagements, needReply, answered, inTime, enquiries, leads, openLeads, accounts } = json;
+  assert.deepEqual({ engagements, needReply, answered, inTime, enquiries, leads, openLeads, accounts },
+    { engagements: 0, needReply: 2, answered: 1, inTime: 0, enquiries: 1, leads: 1, openLeads: 0, accounts: [] });
   assert.equal(json.top[0].bookings, 1);
+  assert.equal(json.top[0].leads, 1);
   assert.equal((await call("admin", "GET", "/api/social/summary?platform=Facebook")).json.responses, 0);
   assert.equal((await call("admin", "GET", "/api/assets/counts")).json.socialOpen, 1);
 });

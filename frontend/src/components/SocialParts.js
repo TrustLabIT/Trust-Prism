@@ -173,10 +173,10 @@ export function OurPosts({ platform, onPick, onClose }) {
   );
 }
 
-const fmtDay = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+export const fmtDay = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 // Meta's picture addresses stop working after some days
-function PostPicture({ post, platform }) {
+export function PostPicture({ post, platform }) {
   const [failed, setFailed] = useState(false);
   return post.picture && !failed
     ? <img src={post.picture} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />

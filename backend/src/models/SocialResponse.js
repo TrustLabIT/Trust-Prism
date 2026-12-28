@@ -13,6 +13,9 @@ const socialResponseSchema = new mongoose.Schema(
     postTitle: { type: String, default: "" },
     platform: { type: String, enum: PLATFORMS, required: true },
     externalId: { type: String },                // the comment's id at Meta, when it came by itself
+    url: { type: String, default: "" },          // the comment itself, when the platform gives an address
+    likes: { type: Number, default: 0 },         // likes on the comment
+    replyTo: { type: String, default: "" },      // "name: words" of the comment it answers
     channel: { type: String, enum: CHANNELS, required: true },
     from: { type: String, default: "", maxlength: 120 },
     city: { type: String, default: "", maxlength: 80 },

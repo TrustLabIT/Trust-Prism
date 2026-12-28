@@ -21,6 +21,10 @@ const CATEGORIES = [
   { id: "general", name: "General reaction", replyIn: 0, team: "" },
 ];
 
+// What someone writes when they may buy. An enquiry of LEADS that got a reply is a lead.
+const LEADS = ["booking", "price", "corporate", "franchise"];
+const ENQUIRIES = [...LEADS, "info"];
+
 const category = (id) => CATEGORIES.find((c) => c.id === id) || null;
 
 // A first guess for a comment that came in by itself; the team can change it.
@@ -41,4 +45,4 @@ const guessCategory = (text) => (WORDS.find(([, rx]) => rx.test(text)) || ["gene
 // The figures typed in from each platform's own statistics page, or read from Meta
 const NUMBERS = ["reach", "views", "likes", "shares", "saves", "clicks"];
 
-module.exports = { PLATFORMS, CHANNELS, SENTIMENTS, RESPONSE_STATUSES, CATEGORIES, NUMBERS, category, guessCategory };
+module.exports = { PLATFORMS, CHANNELS, SENTIMENTS, RESPONSE_STATUSES, CATEGORIES, NUMBERS, LEADS, ENQUIRIES, category, guessCategory };
