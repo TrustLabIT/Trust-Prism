@@ -10,7 +10,10 @@ const { asyncHandler } = require("../middleware/error");
 const { parsePage, paginate } = require("../utils/paginate");
 const S = require("../config/social");
 const s3 = require("../services/s3");
-const meta = require("../services/meta");
+const feed = require("../services/socialFeed");
+const matcher = require("../services/socialMatch");
+const FeedPost = require("../models/FeedPost");
+const SocialMatch = require("../models/SocialMatch");
 const socialSync = require("../services/socialSync");
 const SyncState = require("../models/SyncState");
 const { postKey } = require("../utils/postLink");
@@ -245,17 +248,80 @@ const syncNow = asyncHandler(async (req, res) => {
   res.status(202).json({ ok: true });
 });
 
-// GET /api/social/our-posts?platform=Instagram&after=: our posts on the platform, to pick the link from
+// GET /api/social/our-posts?platform=Instagram&q=&page=: our posts on the platform, to pick the link from.
+// `filling`: older posts are still being read, so a search may miss some for a moment
 const ourPosts = asyncHandler(async (req, res) => {
   const platform = str(req.query.platform);
   if (!socialSync.connected()) throw bad("Facebook and Instagram are not connected");
   if (!socialSync.PLATFORMS.includes(platform)) throw bad("Unknown platform");
-  try {
-    const r = await meta.posts(platform, await meta.accounts(), str(req.query.after) || null);
-    res.json({ after: r.after, items: r.items.map((p) => ({ link: p.link, at: p.at, caption: p.caption.slice(0, 200), picture: p.picture, likes: p.numbers.likes ?? null, comments: p.comments })) });
-  } catch (e) {
-    throw bad(e.kind === "limit" ? "Meta asked us to wait. Try again later" : `Could not read the posts from ${platform}`, 502);
+  let filling;
+  try { filling = await feed.ready(platform); }
+  catch (e) { throw bad(e.kind === "limit" ? "Meta asked us to wait. Try again later" : `Could not read the posts from ${platform}`, 502); }
+  const words = str(req.query.q).split(/\s+/).filter(Boolean).slice(0, 8);
+  const filter = { platform, ...(words.length ? { $and: words.map((w) => ({ $or: [{ caption: rxOf(w) }, { link: rxOf(w) }] })) } : {}) };
+  const r = await paginate(FeedPost, filter, {
+    ...parsePage(req.query), sort: { at: -1, _id: -1 },
+    map: (p) => ({ link: p.link, at: p.at, caption: p.caption.slice(0, 200), picture: p.picture, likes: p.likes, comments: p.comments }),
+  });
+  res.json({ ...r, filling });
+});
+
+/* ---------------- match assets with our posts ---------------- */
+
+const matchStatus = asyncHandler(async (req, res) => {
+  const m = await SocialMatch.findById(String(req.user.id)).lean();
+  if (!m) return res.json({ running: false, finishedAt: null, error: "", looked: 0, items: [] });
+  const [assets, posts] = await Promise.all([
+    Asset.find({ _id: { $in: m.items.map((x) => x.asset) }, ...accessFilter(req.user) }).select(`name type ${PICTURE_FIELDS}`).lean(),
+    FeedPost.find({ _id: { $in: m.items.map((x) => x.feed) } }).lean(),
+  ]);
+  const A = Object.fromEntries(await Promise.all(assets.map(async (a) => [String(a._id), { id: String(a._id), name: a.name, type: a.type, ...(await pictureOf(a)) }])));
+  const P = Object.fromEntries(posts.map((p) => [String(p._id), p]));
+  return res.json({
+    running: !!m.lockedUntil && m.lockedUntil > new Date(), finishedAt: m.finishedAt, error: m.error, looked: m.looked,
+    items: m.items.filter((x) => A[x.asset] && P[x.feed]).map((x) => {
+      const p = P[x.feed];
+      return { asset: A[x.asset], platform: x.platform, feed: String(x.feed), strong: x.strong, why: x.why,
+        post: { link: p.link, at: p.at, caption: p.caption.slice(0, 200), picture: p.picture, likes: p.likes, comments: p.comments } };
+    }),
+  });
+});
+
+const matchStart = asyncHandler(async (req, res) => {
+  if (!socialSync.connected()) throw bad("Facebook and Instagram are not connected");
+  await matcher.start(String(req.user.id), accessFilter(req.user));
+  res.status(202).json({ ok: true });
+});
+
+// POST /api/social/match/save { items: [{ asset, feed }] }: the ones the person ticked
+const matchSave = asyncHandler(async (req, res) => {
+  const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 1000) : [];
+  if (!items.length) throw bad("Tick at least one match");
+  let saved = 0; let skipped = 0;
+  for (const x of items) {
+    const ok = x && mongoose.isValidObjectId(x.asset) && mongoose.isValidObjectId(x.feed);
+    const [asset, post] = ok ? await Promise.all([
+      Asset.findOne({ _id: String(x.asset), status: "Live", ...accessFilter(req.user) }), FeedPost.findById(String(x.feed)),
+    ]) : [];
+    if (!asset || !post) { skipped += 1; continue; }
+    const mine = await SocialPost.find({ asset: asset._id, platform: post.platform });
+    if (mine.some(matcher.settled)) { skipped += 1; continue; } // somebody added it meanwhile
+    if (mine.length) {
+      mine[0].link = post.link;
+      mine[0].sync = { skip: mine[0].sync ? mine[0].sync.skip : [] };
+      await mine[0].save();
+    } else {
+      await SocialPost.create({
+        asset: asset._id, title: asset.name, type: asset.type, platform: post.platform, link: post.link,
+        date: new Date(+post.at + 5.5 * 3600000).toISOString().slice(0, 10), // the Indian day
+        owner: asset.owner, org: asset.org, byName: req.user.name,
+      });
+    }
+    saved += 1;
+    await SocialMatch.updateOne({ _id: String(req.user.id) }, { $pull: { items: { asset: asset._id, platform: post.platform } } });
   }
+  if (saved) socialSync.run({ byHand: true }).catch((e) => console.error("social sync:", e.message));
+  res.json({ saved, skipped });
 });
 
 /* ---------------- responses ---------------- */
@@ -395,6 +461,6 @@ const summary = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  options, syncStatus, syncNow, ourPosts, waiting, listPosts, createPosts, updatePost, removePost,
+  options, syncStatus, syncNow, ourPosts, matchStatus, matchStart, matchSave, waiting, listPosts, createPosts, updatePost, removePost,
   listResponses, createResponse, updateResponse, removeResponse, summary,
 };

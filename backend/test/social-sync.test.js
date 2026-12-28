@@ -14,7 +14,14 @@ const User = require("../src/models/User");
 const SocialPost = require("../src/models/SocialPost");
 const SocialResponse = require("../src/models/SocialResponse");
 const SyncState = require("../src/models/SyncState");
+const Asset = require("../src/models/Asset");
+const FeedPost = require("../src/models/FeedPost");
+const SocialMatch = require("../src/models/SocialMatch");
+const s3 = require("../src/services/s3");
+const sharp = require("sharp");
 const sync = require("../src/services/socialSync");
+const { suggest } = require("../src/services/socialMatch");
+const { pictureHash, distance } = require("../src/utils/pictureHash");
 const { postKey } = require("../src/utils/postLink");
 const { guessCategory } = require("../src/config/social");
 
@@ -25,6 +32,7 @@ const later = (min) => new Date(+T0 + min * 60000);
 
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
 function pretendMeta(url, opts) {
+  if (url.startsWith("https://pic.test/")) return M.pics[url] ? new Response(M.pics[url]) : new Response("", { status: 404 });
   const u = new URL(url); const path = u.pathname.replace("/v27.0/", "");
   assert.equal(opts.method ?? "GET", "GET");
   assert.ok(!url.includes("test-key") && !url.includes("page-key"), "a key was put in the address");
@@ -56,9 +64,9 @@ before(async () => {
 });
 after(async () => { global.fetch = realFetch; server.close(); await mongoose.disconnect(); await mongo.stop(); });
 beforeEach(async () => {
-  M = { ig: [[media("m1", "AAA")]], fb: [], insights: { m1: { reach: 188, views: 246, saved: 2, shares: 1 } }, comments: {} };
+  M = { ig: [[media("m1", "AAA")]], fb: [], insights: { m1: { reach: 188, views: 246, saved: 2, shares: 1 } }, comments: {}, pics: {} };
   calls = [];
-  await Promise.all([SocialPost, SocialResponse, SyncState].map((X) => X.deleteMany({})));
+  await Promise.all([SocialPost, SocialResponse, SyncState, Asset, FeedPost, SocialMatch].map((X) => X.deleteMany({})));
 });
 
 test("different ways of writing a link name the same post", () => {
@@ -190,5 +198,79 @@ test("changing the link matches the post again; a viewer can't start an update",
   assert.equal(x.sync.externalId, "m2"); assert.equal(x.readings.at(-1).likes, 70);
   assert.equal((await call(viewer, "POST", "/api/social/sync")).status, 403);
   const list = await call(viewer, "GET", "/api/social/our-posts?platform=Instagram");
-  assert.deepEqual(list.json.items.map((i) => i.link), ["https://www.instagram.com/reel/AAA/", "https://www.instagram.com/reel/BBB/"]);
+  assert.deepEqual(list.json.items.map((i) => i.link).sort(), ["https://www.instagram.com/reel/AAA/", "https://www.instagram.com/reel/BBB/"]);
+});
+
+/* ---- search and matching ---- */
+
+const until = async (fn) => { for (let i = 0; i < 100; i += 1) { const r = await fn(); if (r) return r; await new Promise((x) => { setTimeout(x, 50); }); } throw new Error("took too long"); };
+// a picture with its own pattern of blocks; the same seed gives the same design
+const drawing = async (seed, size = 400) => {
+  const px = Buffer.alloc(64 * 3); let n = seed * 7919 + 13;
+  for (let i = 0; i < px.length; i += 1) { n = (n * 1103515245 + 12345) % 2147483648; px[i] = (n >> 16) & 255; }
+  return sharp(px, { raw: { width: 8, height: 8, channels: 3 } }).resize(size, size, { kernel: "cubic" }).jpeg({ quality: size > 300 ? 90 : 60 }).toBuffer();
+};
+
+test("the same design is recognised in another size; another design is not", async () => {
+  const [a, small, other] = await Promise.all([drawing(1), drawing(1, 180), drawing(2)].map(async (b) => pictureHash(await b)));
+  assert.ok(distance(a, small) <= 40); assert.ok(distance(a, other) > 70);
+  const plain = await sharp({ create: { width: 90, height: 90, channels: 3, background: "#fff" } }).png().toBuffer();
+  assert.equal(await pictureHash(plain), "");
+  assert.equal(distance("", a), Infinity);
+});
+
+test("suggestions: a picture is sure, a name is only a maybe, nothing is used twice", () => {
+  const day = (d) => new Date(`2026-12-${d}T06:00:00Z`);
+  const H = "f0".repeat(32), H2 = "0f".repeat(32);
+  const as = (id, name, over = {}) => ({ id, name, type: "Reel", dates: [day(20)], hash: "", needs: ["Instagram", "Facebook"], ...over });
+  const po = (id, platform, caption, over = {}) => ({ id, platform, caption, at: day(21), hash: "", link: "https://x.test/reel/1/", ...over });
+  const filler = Array.from({ length: 40 }, (_, i) => po(`z${i}`, "Instagram", "Book your health checkup package", { at: day(20) }));
+  const got = suggest(
+    [as("a1", "packages", { hash: H }), as("a2", "Pancreas"), as("a3", "Kidney", { needs: ["Facebook"] }), as("a4", "packages")],
+    [po("p1", "Instagram", "anything", { hash: H }), po("p2", "Facebook", "Your pancreatic health"), po("p3", "Instagram", "kidney care"),
+      po("p4", "Instagram", "pancreas", { at: new Date("2025-01-01") }), po("p5", "Facebook", "x", { hash: H2 }), ...filler]);
+  assert.deepEqual(got.map((x) => [x.asset, x.feed, x.strong]).sort(), [["a1", "p1", true], ["a2", "p2", false]]);
+});
+
+test("search finds old posts by words of the caption", async () => {
+  M.ig = [[media("m1", "AAA", { caption: "Monsoon fever" })], [media("m2", "BBB", { caption: "Know your Diabetes risk", timestamp: "2024-01-01T06:00:00+0000" })]];
+  const get = (q) => call(viewer, "GET", `/api/social/our-posts?platform=Instagram&q=${encodeURIComponent(q)}`);
+  await until(async () => { const r = await get(""); return !r.json.filling && r.json.total === 2; });
+  assert.deepEqual((await get("risk diabetes")).json.items.map((p) => p.link), ["https://www.instagram.com/reel/BBB/"]);
+  assert.equal((await get("(nothing")).json.total, 0);
+  // deleted on Instagram: gone here after the next full reading
+  M.ig = [[media("m1", "AAA", { caption: "Monsoon fever" })]];
+  await SyncState.updateOne({ _id: "feed:Instagram" }, { $set: { finishedAt: new Date(0) } });
+  await until(async () => { const r = await get(""); return !r.json.filling && r.json.total === 1; });
+});
+
+test("matching: suggests, saves only what was ticked, and never twice", async () => {
+  const realSign = s3.presignDownload;
+  s3.presignDownload = async (key) => `https://pic.test/${key}`;
+  try {
+    M.pics = { "https://pic.test/a1": await drawing(1), "https://pic.test/a2": await drawing(2), "https://pic.test/ig1": await drawing(1, 200), "https://pic.test/fb1": await drawing(1, 220) };
+    M.ig = [[media("m1", "AAA", { thumbnail_url: "https://pic.test/ig1", timestamp: "2026-12-20T20:00:00+0000" })]];
+    M.fb = [{ id: "PG_222", permalink_url: "https://www.facebook.com/100/posts/222", created_time: "2026-12-20T06:00:00+0000", full_picture: "https://pic.test/fb1" }];
+    const mk = (name, key, over = {}) => Asset.create({ name, domain: "demand", sub: "digital", type: "Reel", status: "Live", org: "Internal", owner: admin._id, date: "2026-12-19", publishedAt: new Date("2026-12-27"), previewS3Key: key, ...over });
+    const a1 = await mk("one", "a1"); await mk("two", "a2"); await mk("story", "a1", { type: "Social Story" }); await mk("draft", "a1", { status: "Approved" });
+    const old = await SocialPost.create({ asset: a1._id, title: "one", platform: "Facebook", date: "2026-12-01", owner: admin._id }); // added earlier without a link
+
+    assert.equal((await call(viewer, "POST", "/api/social/match")).status, 403);
+    assert.equal((await call(admin, "POST", "/api/social/match")).status, 202);
+    const r = await until(async () => { const x = (await call(admin, "GET", "/api/social/match")).json; return !x.running && x.finishedAt && x; });
+    assert.equal(r.error, ""); assert.equal(r.looked, 2);
+    assert.deepEqual(r.items.map((x) => [x.asset.name, x.platform, x.strong]).sort(), [["one", "Facebook", true], ["one", "Instagram", true]]);
+    assert.equal(await SocialPost.countDocuments(), 1); // nothing is saved by looking
+    assert.deepEqual((await call(viewer, "GET", "/api/social/match")).json.items, []);
+
+    const items = r.items.map((x) => ({ asset: x.asset.id, feed: x.feed }));
+    assert.deepEqual((await call(admin, "POST", "/api/social/match/save", { items })).json, { saved: 2, skipped: 0 });
+    assert.deepEqual((await call(admin, "POST", "/api/social/match/save", { items })).json, { saved: 0, skipped: 2 });
+    const all = await SocialPost.find().sort({ platform: 1 });
+    assert.deepEqual(all.map((p) => [p.platform, p.link, p.date]), [
+      ["Facebook", "https://www.facebook.com/100/posts/222", "2026-12-01"], ["Instagram", "https://www.instagram.com/reel/AAA/", "2026-12-21"]]);
+    assert.equal(all[0].id, old.id);
+    assert.equal((await call(admin, "GET", "/api/social/match")).json.items.length, 0);
+    await until(async () => (await SocialPost.findOne({ platform: "Instagram" })).readings.length === 1); // its likes follow at once
+  } finally { s3.presignDownload = realSign; }
 });

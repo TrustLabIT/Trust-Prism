@@ -16,6 +16,9 @@ router.get("/waiting", ctrl.waiting);
 router.get("/sync", ctrl.syncStatus);
 router.post("/sync", ctrl.syncNow);
 router.get("/our-posts", ctrl.ourPosts);
+router.get("/match", ctrl.matchStatus);
+router.post("/match", ctrl.matchStart);
+router.post("/match/save", ctrl.matchSave);
 
 router.get("/posts", ctrl.listPosts);
 router.post("/posts", ctrl.createPosts);

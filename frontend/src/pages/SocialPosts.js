@@ -5,7 +5,7 @@ import { useApp } from "../context/AppContext";
 import { api } from "../api/client";
 import { confirmDialog } from "../components/Dialogs";
 import AssetPreview from "../components/AssetPreview";
-import { Modal, Field, DateRange, ListFoot, PlatformIcon, Thumb, ThumbButton, SyncBar, OurPosts, AUTO_PLATFORMS } from "../components/SocialParts";
+import { Modal, Field, DateRange, ListFoot, PlatformIcon, Thumb, ThumbButton, SyncBar, OurPosts, MatchPosts, AUTO_PLATFORMS } from "../components/SocialParts";
 import { fmtDate } from "../utils/tm";
 import { num, inr, fmtTime, localToday, useSocialOptions, useDebounced, useList } from "../utils/social";
 
@@ -41,6 +41,7 @@ export default function SocialPosts() {
 
   const loadWaiting = useCallback(() => { api.get("/social/waiting").then(setWaiting).catch(() => {}); }, []);
   useEffect(() => { loadWaiting(); }, [loadWaiting]);
+  const [matching, setMatching] = useState(false);
   const [sync, setSync] = useState(null); // null until known, or when Facebook and Instagram are not connected
   const loadSync = useCallback(() => { api.get("/social/sync").then((s) => setSync(s.connected ? s : null)).catch(() => {}); }, []);
   useEffect(() => { loadSync(); }, [loadSync]);
@@ -70,7 +71,7 @@ export default function SocialPosts() {
           <h2 className="h1">Social Media Posts</h2>
           <p className="sub">Where each published asset was posted, how many people saw it, and what it brought in.</p>
         </div>
-        {perms.canEditSocial && <button className="btn p" onClick={() => setAdding({})}>+ Add post</button>}
+        {perms.canEditSocial && <div className="so-btns">{sync && <button className="btn" onClick={() => setMatching(true)}>Match automatically</button>}<button className="btn p" onClick={() => setAdding({})}>+ Add post</button></div>}
       </div>
 
       {sync && <SyncBar sync={sync} canUpdate={perms.canEditSocial} toast={toast} onDone={synced} />}
@@ -84,7 +85,7 @@ export default function SocialPosts() {
       {perms.canEditSocial && waitCount > 0 && (
         <section className="sp-wait">
           <h3>{waitCount} published {waitCount === 1 ? "asset needs" : "assets need"} post details</h3>
-          <p>Tell us where each one was posted.</p>
+          <p>Tell us where each one was posted{sync ? <>, or <button className="sp-link" onClick={() => setMatching(true)}>let TrustMark find the posts</button></> : ""}.</p>
           <div className="sp-wgrid">
             {shown.map((a) => (
               <div className="sp-wcard" key={a.id}>
@@ -141,6 +142,7 @@ export default function SocialPosts() {
           </>
         )}
 
+      {matching && <MatchPosts toast={toast} onClose={() => setMatching(false)} onSaved={() => { setMatching(false); refresh(); }} />}
       {adding && <AddPost connected={!!sync} onPreview={setViewing} asset={adding.asset} platforms={platforms} toast={toast} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
       {editing && (
         <EditPost connected={!!sync} post={editing} toast={toast} canEdit={perms.canEditSocial}
