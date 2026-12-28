@@ -18,7 +18,7 @@ const AUTO_NOTE = {
   notfound: "Not found on our account. Choose the post again",
 };
 const AutoNote = ({ post, canEdit, onFix }) => (post.auto === "on" ? <p className="sp-auto">Updates by itself</p>
-  : post.auto === "soon" ? <p className="sp-auto">Likes and comments will come soon</p>
+  : post.auto === "soon" ? <p className="sp-auto">Likes and comments will come at the next update</p>
   : AUTO_NOTE[post.auto] ? <p className="sp-auto no">{canEdit ? <button className="sp-link" onClick={onFix}>{AUTO_NOTE[post.auto]}</button> : AUTO_NOTE[post.auto]}</p>
   : null);
 

@@ -12,13 +12,15 @@ const { NUMBERS, guessCategory } = require("../config/social");
 const MIN = 60000; const HOUR = 60 * MIN;
 const AUTO = "Automatic";
 const PLATFORMS = ["Instagram", "Facebook"];
-const EVERY = 20 * MIN;                                  // newest posts
-const DEEP = 24 * HOUR;                                  // older posts
-const WAIT = { limit: 2 * HOUR, key: 6 * HOUR, other: EVERY }; // after an error
-const MAX_PAGES = 40;                                    // 2,000 posts
+const DEEP = 23 * HOUR;  // older posts once a day; an hour less, so a run a little early still counts
+const MAX_PAGES = 40;    // 2,000 posts
 
 const connected = () => !!env.meta.token;
 const indianDay = (d) => new Date(+new Date(d) + 5.5 * HOUR).toISOString().slice(0, 10);
+
+// It runs twice a day, at 12 noon and 12 midnight in India: the first of these after `t`
+const HALF = 12 * HOUR; const INDIA = 5.5 * HOUR;
+const nextRun = (t) => new Date((Math.floor((+t + INDIA) / HALF) + 1) * HALF - INDIA);
 
 // Take the lock, or null when another process has it or it is too soon
 async function lock(now, byHand) {
@@ -147,11 +149,11 @@ async function run({ byHand = false, now = new Date() } = {}) {
     let failed = 0;
     for (const p of PLATFORMS) failed += await syncAccount(p, acc, now);
     for (const p of PLATFORMS) failed += await syncPlatform(p, acc, deep, now);
-    set = { finishedAt: new Date(), error: failed ? "other" : "", nextAt: new Date(+now + EVERY), ...(deep ? { deepAt: now } : {}) };
+    set = { finishedAt: new Date(), error: failed ? "other" : "", nextAt: nextRun(now), ...(deep ? { deepAt: now } : {}) };
   } catch (e) {
     const kind = e.kind || "other";
     console.error("social sync:", e.message);
-    set = { error: kind, nextAt: new Date(+now + WAIT[kind]) };
+    set = { error: kind, nextAt: nextRun(+now + (kind === "limit" ? 2 * HOUR : 0)) };
   }
   // give the lock back only if it is still ours
   await SyncState.updateOne({ _id: "meta", startedAt: now }, { $set: { ...set, lockedUntil: null } });
@@ -162,7 +164,7 @@ function start() {
   if (!connected()) return;
   const tick = () => run().catch((e) => console.error("social sync:", e.message));
   setTimeout(tick, 10000).unref();
-  setInterval(tick, 5 * MIN).unref();
+  setInterval(tick, MIN).unref(); // only looks at the clock; Meta is asked when a run is due
 }
 
-module.exports = { run, start, connected, PLATFORMS, AUTO };
+module.exports = { run, start, nextRun, connected, PLATFORMS, AUTO };

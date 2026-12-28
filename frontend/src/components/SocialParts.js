@@ -93,8 +93,8 @@ export const AUTO_PLATFORMS = ["Instagram", "Facebook"];
 
 const SYNC_ERROR = {
   key: "Facebook and Instagram refused our key. Ask the admin to add a new one.",
-  limit: "Meta asked us to wait. It will continue by itself in about 2 hours.",
-  other: "The last update did not finish. It will try again by itself.",
+  limit: "Meta asked us to wait. It will try again at 12 noon or 12 midnight.",
+  other: "The last update did not finish. It will try again at 12 noon or 12 midnight.",
 };
 // When likes and comments last came in, and a button to ask for them now
 export function SyncBar({ sync, canUpdate, toast, onDone }) {
@@ -121,7 +121,7 @@ export function SyncBar({ sync, canUpdate, toast, onDone }) {
     <div className={"sp-sync" + (sync.error && !running ? " bad" : "")} role="status">
       <PlatformIcon name="Instagram" size={24} /><PlatformIcon name="Facebook" size={24} />
       <span>
-        <b>{running ? "Getting the latest likes and comments…" : sync.error ? SYNC_ERROR[sync.error] || SYNC_ERROR.other : "Likes and comments update by themselves"}</b>
+        <b>{running ? "Getting the latest likes and comments…" : sync.error ? SYNC_ERROR[sync.error] || SYNC_ERROR.other : "Likes and comments update at 12 noon and 12 midnight"}</b>
         {!running && sync.lastAt && <> Last update {fmtTime(sync.lastAt)}</>}
       </span>
       {canUpdate && <button className="btn sm" onClick={update} disabled={running || justNow || sync.error === "limit"}>{running ? "Updating…" : justNow ? "Up to date" : "Update now"}</button>}

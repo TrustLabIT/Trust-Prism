@@ -103,7 +103,7 @@ test("numbers come in, keep what was typed, and make one reading a day", async (
   assert.equal(r.length, 2);
   assert.deepEqual([r[1].reach, r[1].views, r[1].likes, r[1].saves, r[1].shares, r[1].clicks], [188, 246, 11, 2, 1, 9]);
   M.ig[0][0].like_count = 15;
-  await sync.run({ now: later(21) });
+  await sync.run({ now: later(31) });
   r = (await SocialPost.findById(p.id)).readings;
   assert.equal(r.length, 2); assert.equal(r[1].likes, 15); assert.equal(r[0].likes, 3);
   M.ig[0][0].like_count = 20;
@@ -124,14 +124,14 @@ test("comments come in once, and a reply given on Instagram is noticed", async (
 
   M.ig[0][0].comments_count = 3;
   M.comments.m1[0].replies = { data: [{ id: "c3", text: "Rs 999", username: "trustlab_official", timestamp: "2026-12-21T06:10:00+0000" }] };
-  await sync.run({ now: later(21) });
+  await sync.run({ now: later(31) });
   all = await SocialResponse.find();
   assert.equal(all.length, 1);
   assert.equal(all[0].status, "Replied");
   assert.equal(all[0].firstReplyAt.toISOString(), "2026-12-21T06:10:00.000Z");
 
   calls = [];
-  await sync.run({ now: later(42) }); // nothing changed: the comments are not asked for again
+  await sync.run({ now: later(42), byHand: true }); // nothing changed: the comments are not asked for again
   assert.ok(!calls.includes("m1/comments") && !calls.includes("m1/insights"));
 });
 
@@ -160,7 +160,7 @@ test("a comment deleted here does not come back", async () => {
   const r = await SocialResponse.findOne();
   assert.equal((await call(admin, "DELETE", `/api/social/responses/${r.id}`)).status, 200);
   M.ig[0][0].comments_count = 2;
-  await sync.run({ now: later(21) });
+  await sync.run({ now: later(31) });
   assert.equal(await SocialResponse.countDocuments(), 0);
 });
 
@@ -190,8 +190,22 @@ test("older posts are found once, then read daily; an unknown link is reported",
   const auto = (await call(admin, "GET", "/api/social/posts")).json.items.map((x) => x.auto).sort();
   assert.deepEqual(auto, ["badlink", "nolink", "notfound", "on"]);
   calls = [];
-  await sync.run({ now: later(21) });
+  await sync.run({ now: later(31) });
   assert.equal(calls.filter((c) => c === "IG/media").length, 1);
+});
+
+test("it runs by itself at 12 noon and 12 midnight in India, and at no other time", async () => {
+  await mkPost();
+  const start = new Date("2026-12-28T00:10:00Z"); // 5:40 in the morning
+  await sync.run({ now: start });
+  const ran = [];
+  for (let m = 1; m <= 48 * 60; m += 1) {
+    const now = new Date(+start + m * 60000);
+    if (now >= (await SyncState.findById("meta").lean()).nextAt && await sync.run({ now })) ran.push(now.toISOString().slice(5, 16));
+  }
+  assert.deepEqual(ran, ["12-28T06:30", "12-28T18:30", "12-29T06:30", "12-29T18:30"]);
+  assert.equal(sync.nextRun(new Date("2026-12-28T06:30:00Z")).toISOString(), "2026-12-28T18:30:00.000Z");
+  assert.equal(await sync.run({ now: new Date("2026-12-30T06:29:00Z") }), false);
 });
 
 test("only one process works at a time, and not too often", async () => {
@@ -210,10 +224,11 @@ test("when Meta asks to wait we wait; a refused key is shown and can be retried"
   assert.equal((await call(admin, "GET", "/api/social/sync")).json.error, "limit");
   assert.equal(await sync.run({ now: later(30), byHand: true }), false);
   M.error = 190;
-  assert.equal(await sync.run({ now: later(121) }), true);
+  assert.equal(await sync.run({ now: later(121) }), false);
+  assert.equal(await sync.run({ now: later(751) }), true);
   assert.equal((await call(admin, "GET", "/api/social/sync")).json.error, "key");
   M.error = null;
-  assert.equal(await sync.run({ now: later(130), byHand: true }), true);
+  assert.equal(await sync.run({ now: later(760), byHand: true }), true);
   assert.equal((await call(admin, "GET", "/api/social/sync")).json.error, "");
 });
 
@@ -223,7 +238,7 @@ test("changing the link matches the post again; a viewer can't start an update",
   await sync.run({ now: T0 });
   const r = await call(admin, "PATCH", `/api/social/posts/${p.id}`, { link: "https://www.instagram.com/p/BBB/" });
   assert.equal(r.json.post.auto, "soon");
-  await sync.run({ now: later(21) });
+  await sync.run({ now: later(31) });
   const x = await SocialPost.findById(p.id);
   assert.equal(x.sync.externalId, "m2"); assert.equal(x.readings.at(-1).likes, 70);
   assert.equal((await call(viewer, "POST", "/api/social/sync")).status, 403);
