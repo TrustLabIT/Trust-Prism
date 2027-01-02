@@ -10,6 +10,7 @@
  *   GET  /api/register-invoice/list?offset&limit&q  what this application raised, with its status now
  *   GET  /api/register-invoice/file?key=          one attachment
  *   POST /api/register-invoice/submit             multipart: id, data (JSON), files[]
+ *   POST /api/register-invoice/read               multipart: file. What the bill says, for the form; nothing is kept
  *   POST /api/register-invoice/delete             {no}: Super Admins only; AIMS refuses once LedgerTrace has it
  */
 const express = require('express')
@@ -98,6 +99,15 @@ router.post('/submit', maySubmit, express.raw({ type: 'multipart/form-data', lim
   body.append('data', String(form.get('data') || '{}'))
   for (const f of files) body.append('files', f, f.name)
   return pass(res, await ask(res, 'submit', { body, seconds: 120 }))
+}))
+
+router.post('/read', maySubmit, express.raw({ type: 'multipart/form-data', limit: '11mb' }), wrap(async (req, res) => {
+  let file
+  try { file = (await new Response(req.body, { headers: { 'Content-Type': req.headers['content-type'] } }).formData()).get('file') } catch { /* answered below */ }
+  if (!file || typeof file === 'string' || !file.size) return fail(res, 422, 'Attach the invoice')
+  const body = new FormData()
+  body.append('file', file, file.name)
+  return pass(res, await ask(res, 'read', { body, seconds: 70 }))
 }))
 
 router.post('/delete', mayDelete, wrap(async (req, res) => {

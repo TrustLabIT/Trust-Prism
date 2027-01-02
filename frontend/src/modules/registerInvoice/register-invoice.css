@@ -228,6 +228,28 @@
 .rinv .ri-switch input:checked+i::after{transform:translateX(20px)}
 .rinv .ri-switch input:focus-visible+i{outline:2px solid var(--ri-accent);outline-offset:2px}
 .rinv .ri-switch b{display:block;font-weight:600}
+.rinv .ri-invs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.rinv .ri-inv-t{display:flex;align-items:center;min-width:0;max-width:100%;border:1px solid var(--ri-line);border-radius:12px;background:var(--ri-field);transition:border-color .2s,background .2s,box-shadow .2s;animation:ri-pop .22s both}
+.rinv .ri-inv-t:hover{border-color:var(--ri-accent)}
+.rinv .ri-inv-t.on{border-color:var(--ri-accent);background:var(--ri-tint);box-shadow:inset 0 -3px 0 var(--ri-accent)}
+.rinv .ri-inv-t>button:first-child{display:flex;align-items:center;gap:10px;min-width:0;min-height:46px;margin:0;padding:6px 4px 6px 10px;border:0;background:none;color:var(--ri-ink);font:inherit;text-align:left;cursor:pointer}
+.rinv .ri-inv-t i{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:color-mix(in srgb,var(--ri-soft) 18%,var(--ri-card));color:var(--ri-ink);font-size:12.5px;font-weight:700;font-style:normal}
+.rinv .ri-inv-t.ok i{background:var(--ri-accent);color:#fff}.rinv .ri-inv-t.dim i{background:color-mix(in srgb,var(--ri-warn,#b45309) 20%,var(--ri-card));color:var(--ri-warn,#b45309)}
+.rinv .ri-inv-t i .ri-i{width:15px;height:15px}.rinv .ri-inv-t i .ri-spin{width:15px;height:15px;border-width:2px}
+.rinv .ri-inv-t span{min-width:0}.rinv .ri-inv-t b{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
+.rinv .ri-inv-t small{display:block;margin:0;color:var(--ri-soft);font-size:12px}
+.rinv .ri-btn.add{position:relative;min-height:46px;border-style:dashed;border-color:color-mix(in srgb,var(--ri-accent) 55%,var(--ri-line));background:transparent;color:var(--ri-acc-ink);font-size:13px;font-weight:600;cursor:pointer;overflow:hidden}
+.rinv .ri-btn.add:hover,.rinv .ri-btn.add:focus-within{background:var(--ri-tint);border-color:var(--ri-accent)}
+.rinv .ri-btn.add input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
+.rinv .ri-own{margin-top:16px}.rinv .ri-lab em{color:var(--ri-fail);font-style:normal}
+.rinv .ri-note.warn{background:color-mix(in srgb,#d98a00 13%,var(--ri-card))}.rinv .ri-note.warn .ri-i{color:#b86e00}.rinv.ri-dark .ri-note.warn .ri-i{color:#f2b650}
+.rinv .ri-note.made{margin:0 0 16px}
+.rinv .ri-fx{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:9px}.rinv .ri-fx label{margin:0;font-size:13px;font-weight:600;color:var(--ri-ink)}
+.rinv .ri-fx input{width:110px;height:36px;margin:0;padding:0 10px;border:1px solid var(--ri-line);border-radius:9px;background:var(--ri-field);color:var(--ri-ink);font:inherit;font-variant-numeric:tabular-nums}
+.rinv .ri-fx input:focus{outline:0;border-color:var(--ri-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ri-accent) 20%,transparent)}.rinv .ri-fx small{flex-basis:100%;margin:0;color:var(--ri-soft)}
+.rinv .ri-files small em{color:#b86e00;font-style:normal;font-weight:600}.rinv .ri-drop small{margin:0;color:var(--ri-soft)}.rinv .ri-a.all{margin-top:10px}
+.rinv .ri-sum dl .one dt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rinv .ri-sent{width:min(560px,100%);margin:18px auto;text-align:left}
 .rinv .ri-proof{margin-top:14px}.rinv .ri-lab{display:block;margin:0 0 5px;color:var(--ri-ink);font-size:12.5px;font-weight:600}
 .rinv .ri-self{display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,#be185d 12%,var(--ri-card));color:color-mix(in srgb,#be185d 78%,var(--ri-ink));font-size:11.5px;font-weight:600;white-space:nowrap}
 .rinv .ri-self .ri-i{width:13px;height:13px}
